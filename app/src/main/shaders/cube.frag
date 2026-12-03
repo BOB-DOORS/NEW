@@ -5,6 +5,7 @@ layout(location=0) in vec3 worldNormal;
 layout(location=1) in vec3 baseColor;
 layout(location=2) in vec3 worldPosition;
 layout(location=3) in vec4 shadowPosition;
+layout(location=4) in vec3 cameraPosition;
 layout(location=0) out vec4 outColor;
 
 // Recovered from the supplied Roblox mobile PBR fragment shader.
@@ -69,7 +70,7 @@ float robloxShadow(vec4 clip,vec3 normal,vec3 lightDirection) {
 
 void main() {
     vec3 n=normalize(worldNormal);
-    vec3 v=normalize(vec3(4.1,5.0,7.0)-worldPosition);
+    vec3 v=normalize(cameraPosition-worldPosition);
     vec3 l=normalize(vec3(-0.46,0.84,0.29));
     float nDotL=max(dot(n,l),0.0);
     float nDotV=max(dot(n,v),ROBLOX_BRDF_MIN_NDOTV);
