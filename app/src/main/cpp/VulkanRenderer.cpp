@@ -85,10 +85,15 @@ void makeScene(float aspect,const instance_scene::Bounds& bounds,
         0,0,0,1
     };
     std::memcpy(scene.cubeModel,model,sizeof(model));
+    const float verticalTan=std::tan(22.5f*0.01745329252f);
+    const float horizontalTan=verticalTan*std::max(aspect,0.01f);
+    const float limitingTan=std::min(verticalTan,horizontalTan);
+    const float cameraDistance=radius*1.10f/std::sin(std::atan(limitingTan));
+    const auto direction=normalize3({0.55f,0.43f,0.68f});
     const std::array<float,3> camera={
-        center[0]+radius*2.65f,
-        center[1]+radius*2.10f,
-        center[2]+radius*3.30f
+        center[0]+direction[0]*cameraDistance,
+        center[1]+direction[1]*cameraDistance,
+        center[2]+direction[2]*cameraDistance
     };
     const std::array<float,3> target=center;
     float view[16],projection[16]{};
@@ -159,7 +164,7 @@ public:
             +std::to_string(VK_VERSION_MINOR(apiVersion))+" · "+std::to_string(extent.width)
             +" × "+std::to_string(extent.height)+"\nMSAA masks C:"+std::to_string((uint32_t)colorSampleMask)
             +" D:"+std::to_string((uint32_t)depthSampleMask)
-            +"\nInstance scene PBR + filtered shadows\nInstances: "+std::to_string(instanceData.size()/instance_scene::kStride)+"";
+            +"\nInstance scene PBR + filtered shadows\nInstances: "+std::to_string(instanceData.size()/instance_scene::kStride);
     }
     void start() { running=true; worker=std::thread([this]{loop();}); }
     void resize(){ resizePending=true; }
