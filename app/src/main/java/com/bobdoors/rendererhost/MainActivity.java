@@ -1,6 +1,7 @@
 package com.bobdoors.rendererhost;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -10,6 +11,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -31,70 +33,80 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private TextView bundleStatus;
     private TextView surfaceStatus;
-    private SurfaceView surfaceView;
-    private boolean surfaceReady;
     private boolean bundleLoaded;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(16), dp(18), dp(16));
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(13, 17, 24));
         root.setFitsSystemWindows(true);
 
-        TextView title = label("Native Renderer Host", 24, Color.WHITE);
-        root.addView(title, matchWrap());
+        SurfaceView surface = new SurfaceView(this);
+        surface.setBackgroundColor(Color.rgb(20, 27, 38));
+        surface.getHolder().addCallback(this);
+        root.addView(surface, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setPadding(dp(18), dp(14), dp(18), dp(12));
+        overlay.setGravity(Gravity.FILL);
+        root.addView(overlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        TextView title = label("Native Renderer Host", 23, Color.WHITE);
+        overlay.addView(title, matchWrap());
 
         TextView subtitle = label(
                 "Experimental Android surface and native-library diagnostic",
-                13, Color.rgb(170, 183, 201));
-        root.addView(subtitle, matchWrap());
+                12, Color.rgb(170, 183, 201));
+        overlay.addView(subtitle, matchWrap());
 
-        surfaceView = new SurfaceView(this);
-        surfaceView.setBackgroundColor(Color.rgb(20, 27, 38));
-        surfaceView.getHolder().addCallback(this);
-        LinearLayout.LayoutParams surfaceParams =
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        surfaceParams.topMargin = dp(14);
-        surfaceParams.bottomMargin = dp(14);
-        root.addView(surfaceView, surfaceParams);
+        View spacer = new View(this);
+        overlay.addView(spacer, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        surfaceStatus = label("Surface: waiting for creation", 14,
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(dp(10), dp(8), dp(10), dp(8));
+        footer.setBackgroundColor(Color.rgb(13, 17, 24));
+        overlay.addView(footer, matchWrap());
+
+        surfaceStatus = label("Surface: waiting for creation", 13,
                 Color.rgb(195, 207, 222));
-        root.addView(surfaceStatus, matchWrap());
+        footer.addView(surfaceStatus, matchWrap());
 
         bundleStatus = label(buildBundleReport(), 13,
                 Color.rgb(244, 190, 115));
         LinearLayout.LayoutParams reportParams = matchWrap();
-        reportParams.topMargin = dp(8);
-        root.addView(bundleStatus, reportParams);
+        reportParams.topMargin = dp(5);
+        footer.addView(bundleStatus, reportParams);
 
         Button loadButton = new Button(this);
-        loadButton.setText("Check and load native libraries");
+        loadButton.setText("CHECK AND LOAD NATIVE LIBRARIES");
         loadButton.setOnClickListener(this::loadNativeBundle);
         LinearLayout.LayoutParams buttonParams = matchWrap();
-        buttonParams.topMargin = dp(10);
-        root.addView(loadButton, buttonParams);
+        buttonParams.topMargin = dp(5);
+        footer.addView(loadButton, buttonParams);
 
         TextView note = label(
-                "This build does not start Roblox or initialize its renderer. "
-                        + "The original Android bootstrap also requires its Java-side "
-                        + "settings, callbacks, parameter objects and app lifecycle.",
-                12, Color.rgb(150, 164, 183));
+                "Library loading does not start Roblox. Its original Java bootstrap "
+                        + "and engine parameters are still required.",
+                11, Color.rgb(150, 164, 183));
         LinearLayout.LayoutParams noteParams = matchWrap();
-        noteParams.topMargin = dp(8);
-        root.addView(note, noteParams);
+        noteParams.topMargin = dp(4);
+        footer.addView(note, noteParams);
 
         setContentView(root);
     }
 
     private void loadNativeBundle(View ignored) {
         if (bundleLoaded) {
-            bundleStatus.setText("Native library bundle is already loaded. "
+            bundleStatus.setText("All 8 native libraries are already loaded. "
                     + "Renderer initialization has not been attempted.");
             return;
         }
@@ -109,10 +121,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
 
         if (!missing.isEmpty()) {
-            bundleStatus.setText("Native bundle incomplete. Missing "
-                    + missing.size() + " of " + NATIVE_LIBRARIES.length
-                    + " libraries in the installed APK:\n"
-                    + String.join("\n", missing));
+            new AlertDialog.Builder(this)
+                    .setTitle("Native bundle incomplete")
+                    .setMessage("Missing " + missing.size() + " of "
+                            + NATIVE_LIBRARIES.length + " libraries:\n\n"
+                            + String.join("\n", missing)
+                            + "\n\nThe public CI build excludes these proprietary "
+                            + "files. A local build can package authorized files from "
+                            + "app/src/main/jniLibs/arm64-v8a/.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            bundleStatus.setText("Native libraries: " + missing.size()
+                    + " missing; " + (NATIVE_LIBRARIES.length - missing.size())
+                    + " present.");
             return;
         }
 
@@ -127,9 +148,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             System.loadLibrary("roblox");
 
             bundleLoaded = true;
-            bundleStatus.setText("All 8 native libraries loaded successfully. "
-                    + "This confirms library loading only; the Roblox app bridge "
-                    + "and renderer are not initialized.");
+            bundleStatus.setText("All 8 native libraries loaded. "
+                    + "Roblox app-bridge initialization is still pending.");
             bundleStatus.setTextColor(Color.rgb(130, 220, 164));
         } catch (LinkageError | SecurityException error) {
             bundleStatus.setText("Native load failed: "
@@ -149,28 +169,32 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             }
         }
 
-        return "Native bundle: " + present + "/" + NATIVE_LIBRARIES.length
-                + " libraries packaged. The public CI build intentionally "
-                + "omits proprietary Roblox binaries.";
+        if (present == NATIVE_LIBRARIES.length) {
+            return "Native libraries: 8/8 packaged (ARM64).";
+        }
+
+        return "Native libraries: " + present + "/8 packaged. "
+                + "Public builds omit proprietary binaries.";
     }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        surfaceReady = true;
-        surfaceStatus.setText("Surface: created and available");
+        surfaceStatus.setText("Surface: created");
         drawStatusFrame(holder);
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        surfaceReady = true;
-        surfaceStatus.setText("Surface: " + width + " × " + height + " pixels");
-        drawStatusFrame(holder);
+        if (width > 0 && height > 0) {
+            surfaceStatus.setText("Surface: " + width + " × " + height + " pixels");
+            drawStatusFrame(holder);
+        } else {
+            surfaceStatus.setText("Surface: waiting for a non-zero size");
+        }
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        surfaceReady = false;
         surfaceStatus.setText("Surface: destroyed");
     }
 
@@ -179,7 +203,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
         try {
             canvas = holder.lockCanvas();
-            if (canvas == null) {
+            if (canvas == null || canvas.getWidth() <= 0 || canvas.getHeight() <= 0) {
                 return;
             }
 
