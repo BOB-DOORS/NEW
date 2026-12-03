@@ -13,4 +13,5 @@ final class NativeVulkan {
     static native String start(Surface surface, AssetManager assets);
     static native void resize();
     static native void stop();
+    static native int getFps();
 }
