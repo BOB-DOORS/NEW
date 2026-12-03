@@ -1,0 +1,11 @@
+# Local Android/Gradle state
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+
+# Locally supplied native binaries are deliberately not committed.
+app/src/main/jniLibs/
+local-native/
