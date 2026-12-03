@@ -15,11 +15,13 @@ layout(location=1) out vec3 baseColor;
 layout(location=2) out vec3 worldPosition;
 layout(location=3) out vec4 shadowPosition;
 layout(location=4) out vec3 cameraPosition;
+
 void main() {
     mat4 model = objectData.modelIndex == 0u ? scene.cubeModel : mat4(1.0);
     vec4 world = model * vec4(inPosition,1.0);
+    mat3 normalMatrix = transpose(inverse(mat3(model)));
     worldPosition = world.xyz;
-    worldNormal = normalize(mat3(model) * inNormal);
+    worldNormal = normalize(normalMatrix * inNormal);
     baseColor = inColor;
     shadowPosition = scene.lightViewProjection * world;
     cameraPosition = scene.cameraPosition.xyz;
