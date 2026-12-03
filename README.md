@@ -1,48 +1,41 @@
-# Native Renderer Host
+# Vulkan Renderer Host
 
-An experimental Android host scaffold for studying native-renderer integration. This repository currently builds a diagnostic APK; it is **not** a Roblox client, does not launch Roblox experiences, and does not initialize the Roblox renderer.
-
-## Current build
-
-GitHub Actions builds an ARM64-compatible Android debug APK and uploads it as the `renderer-host-debug` artifact. The public build intentionally contains **none** of Roblox's proprietary application code, assets, or native libraries.
-
-The app provides:
-- A real Android `SurfaceView` with surface lifecycle reporting.
-- An Android Storage Access Framework folder picker. Select the `native-renderer` folder under Downloads.
-- Persistent read access to the selected folder.
-- Verification of the expected eight filenames and their ELF64, little-endian, AArch64 machine headers.
-
-The folder scan is a file-presence and architecture check. It does not load those files into the app or prove their dynamic dependencies are satisfied.
-
-## Why renderer startup is not wired yet
-
-The supplied startup analysis shows that the original app performs a coordinated Java/native bootstrap: native settings and FMOD setup, global initialization, construction of `InitParams`, a required non-null asset-folder path, app-bridge initialization, surface setup through `StartAppParams`, and a separate game-start call using `StartGameParams`.
-
-Simply calling `System.loadLibrary("roblox")` is not equivalent to that process. The app deliberately stops before invoking the proprietary JNI startup interface rather than sending incomplete parameter objects to the native engine. See [the bootstrap notes](docs/BOOTSTRAP_NOTES.md).
-
-## Native components
-
-The expected library names are listed in the diagnostic app. Official Roblox binaries and content are excluded from this public repository. Only incorporate native components into a build when you have the rights to use them in that application.
+A Vulkan-only Android ARM64 rendering experiment. The app creates an Android
+SurfaceView, obtains an ANativeWindow, creates a Vulkan Android surface,
+selects a physical device and graphics-present queue, creates a swapchain, and
+renders a rotating 3D cube using SPIR-V shaders. It does not create an EGL
+context or call OpenGL ES.
 
 ## Build
 
-The workflow installs JDK 17, Android SDK Platform 36 and Gradle 9.6.0, then runs:
+GitHub Actions installs the Android NDK and CMake, compiles GLSL shaders to
+SPIR-V using glslc, then builds an ARM64 debug APK.
 
-```sh
-gradle --no-daemon :app:assembleDebug
-```
+The renderer requests Vulkan 1.0 plus VK_KHR_android_surface, VK_KHR_surface,
+and VK_KHR_swapchain. A device without the required Vulkan surface or swapchain
+support will display a startup error.
 
-The output is `app/build/outputs/apk/debug/app-debug.apk`.
+## Rendering/material reference
 
-## Project status
+The fragment shader is an independent metallic-roughness PBR approximation.
+It uses Roblox's published material-reference baseline for Matte Plastic:
+roughness 0.40 and metalness 0.00. The directional-light and ambient values,
+tone mapping, shader code, and pipeline are our own approximation; they are
+not Roblox's proprietary shader constants or source.
 
-- [x] Android Gradle project
-- [x] ARM64-only app configuration
-- [x] Downloads folder picker and ARM64 ELF verification
-- [x] Surface lifecycle host
-- [x] GitHub Actions debug-APK build
-- [ ] Compatible application bootstrap
-- [ ] Renderer initialization
-- [ ] Scene rendering and input integration
+Official Roblox material references:
+https://create.roblox.com/docs/art/modeling/material-reference
 
-A successful APK build only verifies the Android host project. It does not verify native engine initialization or rendering.
+## Important limitations
+
+This is not the official Roblox renderer. The supplied libroblox.so analysis
+shows direct EGL/OpenGL ES dependencies, and the Android startup analysis
+describes the original app bridge and native lifecycle. This independent
+Vulkan app does not initialize libroblox.so.
+
+The supplied HonchoPraying.rbxm references external mesh and texture asset IDs;
+this first Vulkan milestone does not yet parse RBXM or fetch and decode those
+mesh assets. It is a GPU/pipeline validation renderer, not a full Roblox
+scene or avatar renderer.
+
+No proprietary Roblox binaries, decompiled code, or private assets are included.
