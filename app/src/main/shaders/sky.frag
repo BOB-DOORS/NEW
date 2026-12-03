@@ -87,6 +87,18 @@ void main() {
         +pow(max(mu,0.0),5.0)*0.012;
     skyColor+=vec3(1.0,0.93,0.78)*(sunDisk*2.2+sunHalo);
 
+    vec3 helper=abs(sunDir.y)>0.94?vec3(1.0,0.0,0.0):vec3(0.0,1.0,0.0);
+    vec3 sunTangent=normalize(cross(helper,sunDir));
+    vec3 sunBitangent=cross(sunDir,sunTangent);
+    vec3 sunDelta=ray-sunDir;
+    float sunRadius=length(sunDelta);
+    float sunAngle=atan(dot(sunDelta,sunBitangent),dot(sunDelta,sunTangent));
+    float shaftNoise=noise2(vec2(sunAngle*2.1, sunRadius*4.0+sky.lens.z*0.03));
+    float shaftPattern=pow(max(sin(sunAngle*29.0+shaftNoise*2.4),0.0),18.0);
+    float sunShafts=shaftPattern*exp(-sunRadius*2.2)
+        *smoothstep(0.025,0.13,sunRadius)*0.11;
+    skyColor+=vec3(1.0,0.83,0.61)*sunShafts;
+
     vec2 cloudUV=ray.xz*(0.18/max(ray.y,0.10))*2.4;
     cloudUV+=vec2(sky.lens.z*0.008,sky.lens.z*0.0025);
     float cloudBase=cloudFbm(cloudUV);
