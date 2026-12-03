@@ -24,7 +24,9 @@ const float PI = 3.14159265358979323846;
 // The cube has no SpecularMapTexture; this neutral input is a test value, not a Roblox default.
 const float TEST_SPECULAR_MAP_GREEN = 0.5;
 const float TEST_PLASTIC_ROUGHNESS = 0.40;
-const float RECEIVER_DEPTH_BIAS = 0.00125;
+const float TEST_SHADOW_STRENGTH_BASE = 1.0;
+const float TEST_SHADOW_STRENGTH_SLOPE = 0.0;
+const float TEST_SKYLIGHT_VISIBILITY = 1.0;
 
 float distributionGGX(vec3 n,vec3 h,float roughness) {
     float a=roughness*roughness, a2=a*a;
@@ -44,9 +46,11 @@ vec3 fresnelSchlick(float cosine,vec3 f0) {
 // The CB0[29] bias/strength values are runtime data and cannot be copied as defaults.
 float shadowSample(vec2 uv,float receiverDepth) {
     vec2 sampleRG=texture(shadowMap,uv).rg;
-    float blocked=step(sampleRG.x,receiverDepth-RECEIVER_DEPTH_BIAS);
-    float runtimeFactor=clamp(1.0+0.0*abs(receiverDepth-0.5),0.0,1.0);
-    return 1.0-blocked*runtimeFactor*sampleRG.y;
+    float strength=clamp(TEST_SHADOW_STRENGTH_BASE
+        +TEST_SHADOW_STRENGTH_SLOPE*abs(receiverDepth-0.5),0.0,1.0);
+    // Port of the extracted Roblox PBR shadow equation:
+    // (1 - step(storedDepth, receiverDepth) * strength * storedShadowStrength) * skylightVisibility.
+    return (1.0-step(sampleRG.x,receiverDepth)*strength*sampleRG.y)*TEST_SKYLIGHT_VISIBILITY;
 }
 float shadowVisibility(vec4 clip) {
     if(clip.w<=0.0) return 1.0;
