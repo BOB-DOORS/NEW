@@ -1,15 +1,25 @@
 #version 450
-layout(push_constant) uniform DrawConstants { mat4 mvp; mat4 model; } drawData;
 
+layout(set=0,binding=1) uniform SceneData {
+    mat4 viewProjection;
+    mat4 cubeModel;
+    mat4 lightViewProjection;
+    vec4 cameraPosition;
+} scene;
+layout(push_constant) uniform ObjectData { uint modelIndex; } objectData;
 layout(location=0) in vec3 inPosition;
 layout(location=1) in vec3 inNormal;
-
+layout(location=2) in vec3 inColor;
 layout(location=0) out vec3 worldNormal;
-layout(location=1) out vec3 worldPosition;
-
+layout(location=1) out vec3 baseColor;
+layout(location=2) out vec3 worldPosition;
+layout(location=3) out vec4 shadowPosition;
 void main() {
-    vec4 world=drawData.model*vec4(inPosition,1.0);
-    worldPosition=world.xyz;
-    worldNormal=normalize(mat3(drawData.model)*inNormal);
-    gl_Position=drawData.mvp*vec4(inPosition,1.0);
+    mat4 model = objectData.modelIndex == 0u ? scene.cubeModel : mat4(1.0);
+    vec4 world = model * vec4(inPosition,1.0);
+    worldPosition = world.xyz;
+    worldNormal = normalize(mat3(model) * inNormal);
+    baseColor = inColor;
+    shadowPosition = scene.lightViewProjection * world;
+    gl_Position = scene.viewProjection * world;
 }
