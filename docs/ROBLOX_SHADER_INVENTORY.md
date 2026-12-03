@@ -73,11 +73,13 @@ stored depth with projected receiver depth, then weights attenuation with the
 sample strength and runtime constant-buffer terms. The exact runtime shadow
 control values are not encoded as fixed defaults in the pack.
 
-The Vulkan renderer ports the extracted depth/strength attenuation equation
-and applies a 3×3 PCF filter to its single-sample shadow target. It uses test
-values in place of the original `CB0[29].z/w` runtime terms and neutral
-skylight visibility; the original runtime buffer and actual light-grid texture
-are not present. This is a partial port, not Roblox's complete shadow pipeline.
+The Vulkan renderer ports the extracted depth/strength attenuation equation,
+albedo-squared lighting structure, exposure curve, roughness mapping, and
+BRDF-fit coefficients. The shadow map uses a depth attachment, slope bias, and
+weighted 3×3 PCF. It uses test values in place of the original `CB0[29].z/w`
+runtime terms and the actual skylight/light-grid inputs. It does not reproduce
+the named EVSM blur/copy/remap/clear render graph or Roblox's complete shadow
+pipeline.
 
 The PBR shader also uses extracted specular roughness mapping and BRDF-fit
 coefficients. Original environment cubemaps, specular/normal maps, light-grid
