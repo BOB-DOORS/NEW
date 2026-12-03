@@ -584,6 +584,16 @@ private:
         vkUpdateDescriptorSets(device,2,writes,0,nullptr);
     }
 
+    VkShaderModule shaderModule(const char* name) {
+        auto code=shader(assets,name);
+        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        ci.codeSize=code.size()*sizeof(uint32_t);
+        ci.pCode=code.data();
+        VkShaderModule module=VK_NULL_HANDLE;
+        vkcheck(vkCreateShaderModule(device,&ci,nullptr,&module),"vkCreateShaderModule");
+        return module;
+    }
+
     void createPipelines() {
         VkShaderModule vs=shaderModule("vulkan/cube.vert.spv");
         VkShaderModule fs=VK_NULL_HANDLE;
