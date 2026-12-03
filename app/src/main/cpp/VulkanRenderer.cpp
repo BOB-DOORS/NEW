@@ -171,7 +171,8 @@ public:
         makeCommandPool();
         makeVertexBuffer();
         makeSync();
-        const std::string aa = sampleCount==VK_SAMPLE_COUNT_2_BIT ? "2× MSAA" : "1× MSAA fallback";
+        const std::string aa = sampleCount==VK_SAMPLE_COUNT_1_BIT
+            ? "1× MSAA fallback" : std::to_string((uint32_t)sampleCount)+"× MSAA";
         return "VULKAN ACTIVE · "+aa+"\n"+deviceName+"\nAPI "+std::to_string(VK_VERSION_MAJOR(apiVersion))+"."
             +std::to_string(VK_VERSION_MINOR(apiVersion))+" · "+std::to_string(extent.width)
             +" × "+std::to_string(extent.height)+"\nMSAA masks C:"+std::to_string((uint32_t)colorSampleMask)
@@ -186,7 +187,7 @@ public:
         if(device) vkDeviceWaitIdle(device);
     }
     int fpsValue() const { return fps.load(); }
-    int msaaSamples() const { return sampleCount==VK_SAMPLE_COUNT_2_BIT ? 2 : 1; }
+    int msaaSamples() const { return (int)sampleCount; }
 
 private:
     ANativeWindow* window=nullptr;
@@ -351,20 +352,23 @@ private:
         vkcheck(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&n,formats.data()),"surface formats");
         VkSurfaceFormatKHR chosen=formats[0];
         int bestRank=100;
-        bool foundTwoSample=false;
+        bool foundMsaa=false;
         const VkSampleCountFlags deviceColorSamples=gpuProperties.limits.framebufferColorSampleCounts;
         for(auto f:formats) {
             if(f.format==VK_FORMAT_UNDEFINED) continue;
             const VkSampleCountFlags supported=imageSamples(f.format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
                 &deviceColorSamples;
-            const bool supportsTwo=(supported&VK_SAMPLE_COUNT_2_BIT)!=0;
+            const bool supportsMsaa=(supported&(VK_SAMPLE_COUNT_2_BIT|VK_SAMPLE_COUNT_4_BIT))!=0;
             int rank=f.format==VK_FORMAT_B8G8R8A8_UNORM ? 0
                 : f.format==VK_FORMAT_R8G8B8A8_UNORM ? 1
                 : f.format==VK_FORMAT_B8G8R8A8_SRGB ? 2
                 : f.format==VK_FORMAT_R8G8B8A8_SRGB ? 3 : 10;
             if(f.colorSpace!=VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) rank+=20;
-            if((supportsTwo&&!foundTwoSample) || (supportsTwo==foundTwoSample&&rank<bestRank)) {
-                chosen=f; bestRank=rank; foundTwoSample=supportsTwo;
+            const int aaRank=(supported&VK_SAMPLE_COUNT_2_BIT) ? 0
+                : (supported&VK_SAMPLE_COUNT_4_BIT) ? 1 : 2;
+            rank+=aaRank*10;
+            if((supportsMsaa&&!foundMsaa) || (supportsMsaa==foundMsaa&&rank<bestRank)) {
+                chosen=f; bestRank=rank; foundMsaa=supportsMsaa;
             }
         }
         colorFormat=chosen.format;
@@ -431,6 +435,7 @@ private:
         VkFormat fallbackDepth=VK_FORMAT_UNDEFINED,msaaDepth=VK_FORMAT_UNDEFINED;
         VkSampleCountFlags fallbackMask=0;
         const VkSampleCountFlags deviceDepthSamples=gpuProperties.limits.framebufferDepthSampleCounts;
+        const VkSampleCountFlagBits requestedSamples[]={VK_SAMPLE_COUNT_2_BIT,VK_SAMPLE_COUNT_4_BIT};
         for(auto candidate:candidates) {
             VkImageFormatProperties props{};
             VkResult r=vkGetPhysicalDeviceImageFormatProperties(gpu,candidate,VK_IMAGE_TYPE_2D,
@@ -440,16 +445,18 @@ private:
                 fallbackDepth=candidate;
                 fallbackMask=props.sampleCounts&deviceDepthSamples;
             }
-            if((colorSampleMask&VK_SAMPLE_COUNT_2_BIT)
-                    && (props.sampleCounts&deviceDepthSamples&VK_SAMPLE_COUNT_2_BIT)) {
-                msaaDepth=candidate;
-                depthSampleMask=props.sampleCounts&deviceDepthSamples;
-                break;
+            for(auto samples:requestedSamples) {
+                if((colorSampleMask&samples)&&(props.sampleCounts&deviceDepthSamples&samples)) {
+                    msaaDepth=candidate;
+                    sampleCount=samples;
+                    depthSampleMask=props.sampleCounts&deviceDepthSamples;
+                    break;
+                }
             }
+            if(msaaDepth!=VK_FORMAT_UNDEFINED) break;
         }
         if(msaaDepth!=VK_FORMAT_UNDEFINED) {
             depthFormat=msaaDepth;
-            sampleCount=VK_SAMPLE_COUNT_2_BIT;
             createImageResource(extent.width,extent.height,colorFormat,sampleCount,
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,VK_IMAGE_ASPECT_COLOR_BIT,
                 &msaaColorImage,&msaaColorMemory,&msaaColorView);
