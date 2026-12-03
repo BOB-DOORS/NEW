@@ -14,4 +14,5 @@ final class NativeVulkan {
     static native void resize();
     static native void stop();
     static native int getFps();
+    static native int getMsaaSamples();
 }
