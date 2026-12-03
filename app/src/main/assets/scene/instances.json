@@ -1,0 +1,28 @@
+{
+  "format": "instance-scene",
+  "version": 1,
+  "instances": [
+    {
+      "name": "Baseplate",
+      "className": "Part",
+      "shape": "Block",
+      "position": [0.0, -0.1, 0.0],
+      "size": [11.0, 0.2, 11.0],
+      "rotation": [0.0, 0.0, 0.0],
+      "color": [0.42, 0.44, 0.47],
+      "roughness": 0.92,
+      "metallic": 0.0
+    },
+    {
+      "name": "TestPart",
+      "className": "Part",
+      "shape": "Block",
+      "position": [0.0, 1.025, 0.0],
+      "size": [2.0, 2.0, 2.0],
+      "rotation": [0.0, 18.0, 0.0],
+      "color": [0.56, 0.56, 0.57],
+      "roughness": 0.36,
+      "metallic": 0.0
+    }
+  ]
+}
