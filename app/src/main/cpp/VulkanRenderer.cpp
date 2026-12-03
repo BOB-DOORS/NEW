@@ -534,7 +534,7 @@ private:
         mainSub.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;
         mainSub.colorAttachmentCount=1; mainSub.pColorAttachments=&colorRef;
         mainSub.pDepthStencilAttachment=&depthRef;
-        mainSub.pResolveAttachments=sampleCount==VK_SAMPLE_COUNT_2_BIT ? &resolveRef : nullptr;
+        mainSub.pResolveAttachments=sampleCount!=VK_SAMPLE_COUNT_1_BIT ? &resolveRef : nullptr;
         VkSubpassDependency mainDeps[2]{};
         mainDeps[0].srcSubpass=VK_SUBPASS_EXTERNAL; mainDeps[0].dstSubpass=0;
         mainDeps[0].srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
@@ -547,7 +547,7 @@ private:
         mainDeps[1].dstStageMask=VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
         mainDeps[1].srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         VkRenderPassCreateInfo mainCI{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-        mainCI.attachmentCount=sampleCount==VK_SAMPLE_COUNT_2_BIT ? 3 : 2;
+        mainCI.attachmentCount=sampleCount!=VK_SAMPLE_COUNT_1_BIT ? 3 : 2;
         mainCI.pAttachments=mainAt;
         mainCI.subpassCount=1; mainCI.pSubpasses=&mainSub;
         mainCI.dependencyCount=2; mainCI.pDependencies=mainDeps;
@@ -768,8 +768,8 @@ private:
             VkImageView singleAttachments[]={views[i],depthView};
             VkFramebufferCreateInfo ci{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
             ci.renderPass=renderPass;
-            ci.attachmentCount=sampleCount==VK_SAMPLE_COUNT_2_BIT ? 3 : 2;
-            ci.pAttachments=sampleCount==VK_SAMPLE_COUNT_2_BIT ? msaaAttachments : singleAttachments;
+            ci.attachmentCount=sampleCount!=VK_SAMPLE_COUNT_1_BIT ? 3 : 2;
+            ci.pAttachments=sampleCount!=VK_SAMPLE_COUNT_1_BIT ? msaaAttachments : singleAttachments;
             ci.width=extent.width; ci.height=extent.height; ci.layers=1;
             vkcheck(vkCreateFramebuffer(device,&ci,nullptr,&framebuffers[i]),"main framebuffer");
         }
@@ -906,7 +906,7 @@ private:
         clear[1].depthStencil={1.f,0};
         VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         rp.renderPass=renderPass; rp.framebuffer=framebuffers[index];
-        rp.renderArea.extent=extent; rp.clearValueCount=sampleCount==VK_SAMPLE_COUNT_2_BIT ? 3 : 2; rp.pClearValues=clear;
+        rp.renderArea.extent=extent; rp.clearValueCount=sampleCount!=VK_SAMPLE_COUNT_1_BIT ? 3 : 2; rp.pClearValues=clear;
         vkCmdBeginRenderPass(commandBuffer,&rp,VK_SUBPASS_CONTENTS_INLINE);
         // Use the actual swapchain aspect ratio. No fixed 16:9 crop or stretched quad.
         VkViewport viewport{0,0,(float)extent.width,(float)extent.height,0,1};
