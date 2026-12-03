@@ -24,13 +24,23 @@ property semantics are not imported.
 
 ## Rendering
 
-The renderer uses Vulkan 1.0-compatible graphics pipelines with:
+The renderer uses Vulkan 1.0-compatible graphics pipelines with independently
+written GLSL:
 
 - Cook-Torrance direct lighting using GGX distribution, Smith geometry, and
-  Schlick Fresnel.
-- Per-instance roughness and metallic inputs.
-- A directional depth/strength shadow target with weighted 3×3 PCF.
-- An analytic Rayleigh/Mie-style sky with a sun disc and horizon haze.
+  Schlick Fresnel, with per-instance roughness and metallic inputs.
+- A directional variance-shadow map with a weighted 3×3 moment filter,
+  slope-aware bias, and light-bleeding reduction. This is a compact VSM
+  approximation, not Roblox's cascaded EVSM implementation.
+- An aspect-correct, world-space atmospheric sky. Camera basis vectors,
+  vertical field of view, and the sun direction are shared with the scene
+  renderer, so the sky and sun no longer stretch independently on portrait
+  displays.
+- An animated procedural cloud layer using multi-octave value noise. This is a
+  lightweight 2D cloud-shell approximation, not the original 3D cloud
+  distance-field / advection pipeline.
+- Analytic sky reflections for rough and metallic materials, plus an ACES-style
+  filmic display curve.
 - Hardware MSAA when supported by the selected color and depth formats.
 - Android FIFO presentation and a live FPS / display-refresh overlay.
 
@@ -38,18 +48,48 @@ The lighting is an independently implemented Roblox-inspired approximation.
 It is not identical to Roblox's renderer and does not claim to reproduce its
 private engine pipeline.
 
+## Renderer feature inventory
+
+The supplied Rustudio source identifies several distinct Studio-style
+subsystems: core part lighting, sun-shadow cascades and EVSM filtering, terrain
+clouds, environment-probe convolution, and post-processing (bloom, sun rays,
+blur, depth of field, tone mapping, and color correction). This app does not
+reuse Rustudio WGSL files. The relevant techniques are reimplemented
+independently where practical:
+
+| Subsystem | This renderer |
+|---|---|
+| Direct material lighting | GGX / Smith / Schlick PBR |
+| Directional shadows | Single-map VSM with weighted 3×3 filtering |
+| Sky and sun | Aspect-correct world-space atmosphere and sun disc |
+| Clouds | Animated procedural 2D noise layer |
+| Environment reflections | Analytic sky reflection; no cubemap probe yet |
+| Tone mapping | ACES-style curve in the material and sky shaders |
+| Cascaded EVSM, cloud-volume advection, probe convolution | Not implemented |
+| Bloom, depth of field, SSAO, full sun-ray post-processing, color grading | Not implemented |
+
+The remaining effects require additional render targets, depth inputs,
+cubemap resources, and/or multi-pass frame-graph scheduling. They are not
+represented by shader stubs or described as working features.
+
 ## Supplied Roblox archives
 
-The supplied client archive contains packed GLSL ES and Vulkan mobile shader
+The supplied mobile client archive contains packed GLSL ES and Vulkan shader
 libraries. The Vulkan pack contains engine-specific compiled program variants,
 not a portable set of standalone material shaders. Their descriptor layouts,
 constant buffers, textures, light-grid inputs, and render-graph dependencies
 are not present in this app. The ARM64 archive contains libroblox.so and
 support libraries, not a drop-in standalone renderer.
 
-The renderer does not bundle or load those proprietary binaries or copy their
-shader modules. The archives were useful for identifying the broad categories
-of rendering systems the independent implementation should approximate.
+The Rustudio archive's own shader comments describe several WGSL files as
+ports of Roblox Studio shader-pack programs. Its current Cargo metadata and
+README identify the project as GPL-3.0-or-later; LICENSE-MIT is retained for
+the original upstream baseline notice, not as a blanket MIT grant for the
+Android fork. For that reason this project uses the archive only as a feature
+inventory and does not copy its WGSL source.
+
+The renderer does not bundle or load Roblox proprietary binaries or shader
+modules. Its shaders are independently authored approximations.
 
 ## Android build
 
