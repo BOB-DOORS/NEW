@@ -46,18 +46,18 @@ jobs:
       - name: Compile Vulkan shaders to SPIR-V
         run: |
           mkdir -p app/src/main/assets/vulkan
-          glslc --target-env=vulkan1.0 app/src/main/shaders/cube.vert -o app/src/main/assets/vulkan/cube.vert.spv
-          glslc --target-env=vulkan1.0 app/src/main/shaders/cube.frag -o app/src/main/assets/vulkan/cube.frag.spv
-          glslc --target-env=vulkan1.0 app/src/main/shaders/shadow.vert -o app/src/main/assets/vulkan/shadow.vert.spv
-          glslc --target-env=vulkan1.0 app/src/main/shaders/shadow.frag -o app/src/main/assets/vulkan/shadow.frag.spv
-          glslc --target-env=vulkan1.0 app/src/main/shaders/sky.vert -o app/src/main/assets/vulkan/sky.vert.spv
-          glslc --target-env=vulkan1.0 app/src/main/shaders/sky.frag -o app/src/main/assets/vulkan/sky.frag.spv
-          test -s app/src/main/assets/vulkan/cube.vert.spv
-          test -s app/src/main/assets/vulkan/cube.frag.spv
-          test -s app/src/main/assets/vulkan/shadow.vert.spv
-          test -s app/src/main/assets/vulkan/shadow.frag.spv
-          test -s app/src/main/assets/vulkan/sky.vert.spv
-          test -s app/src/main/assets/vulkan/sky.frag.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/aether_surface.vert -o app/src/main/assets/vulkan/aether_surface.vert.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/aether_surface.frag -o app/src/main/assets/vulkan/aether_surface.frag.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/umbra_shadow.vert -o app/src/main/assets/vulkan/umbra_shadow.vert.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/umbra_shadow.frag -o app/src/main/assets/vulkan/umbra_shadow.frag.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/stratus_atmosphere.vert -o app/src/main/assets/vulkan/stratus_atmosphere.vert.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/stratus_atmosphere.frag -o app/src/main/assets/vulkan/stratus_atmosphere.frag.spv
+          test -s app/src/main/assets/vulkan/aether_surface.vert.spv
+          test -s app/src/main/assets/vulkan/aether_surface.frag.spv
+          test -s app/src/main/assets/vulkan/umbra_shadow.vert.spv
+          test -s app/src/main/assets/vulkan/umbra_shadow.frag.spv
+          test -s app/src/main/assets/vulkan/stratus_atmosphere.vert.spv
+          test -s app/src/main/assets/vulkan/stratus_atmosphere.frag.spv
 
       - name: Install Gradle 9.6.0
         uses: gradle/actions/setup-gradle@v6
