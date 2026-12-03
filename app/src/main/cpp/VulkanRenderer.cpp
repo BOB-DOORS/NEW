@@ -24,6 +24,8 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 
+constexpr uint32_t SHADOW_SIZE = 1536;
+
 namespace {
 void vkcheck(VkResult r, const char* name) {
     if (r != VK_SUCCESS) throw std::runtime_error(std::string(name) + " failed: " + std::to_string((int)r));
@@ -71,7 +73,7 @@ void lookAt(const std::array<float,3>& eye,const std::array<float,3>& center,
     std::memcpy(m,values,sizeof(values));
 }
 void makeScene(float time,float aspect,SceneUniform& scene,float* cubeLightMvp) {
-    const float cy=std::cos(time*.48f), sy=std::sin(time*.48f);
+    const float cy=std::cos(time*.22f), sy=std::sin(time*.22f);
     const float model[16]={
         cy,0,-sy,0,
         0,1,0,0,
@@ -79,12 +81,12 @@ void makeScene(float time,float aspect,SceneUniform& scene,float* cubeLightMvp) 
         0,1.025f,0,1
     };
     std::memcpy(scene.cubeModel,model,sizeof(model));
-    const std::array<float,3> camera={3.4f,3.15f,7.0f};
-    const std::array<float,3> target={0.0f,0.72f,0.0f};
+    const std::array<float,3> camera={4.1f,5.0f,7.0f};
+    const std::array<float,3> target={0.0f,0.86f,0.0f};
     float view[16],projection[16]{};
     lookAt(camera,target,{0,1,0},view);
     const float nearZ=.1f,farZ=80.f;
-    const float f=1.f/std::tan(24.0f*.01745329252f);
+    const float f=1.f/std::tan(22.5f*.01745329252f);
     projection[0]=f/std::max(aspect,.01f);
     projection[5]=-f;
     projection[10]=farZ/(nearZ-farZ);
@@ -96,16 +98,16 @@ void makeScene(float time,float aspect,SceneUniform& scene,float* cubeLightMvp) 
     scene.cameraPosition[2]=camera[2];
     scene.cameraPosition[3]=1.f;
 
-    const auto light=normalize3({-.50f,.82f,.38f});
-    const std::array<float,3> lightTarget={0.0f,.55f,0.0f};
+    const auto light=normalize3({-.46f,.84f,.29f});
+    const std::array<float,3> lightTarget={0.0f,.62f,0.0f};
     const std::array<float,3> lightEye={
-        lightTarget[0]+light[0]*8.5f,
-        lightTarget[1]+light[1]*8.5f,
-        lightTarget[2]+light[2]*8.5f
+        lightTarget[0]+light[0]*9.0f,
+        lightTarget[1]+light[1]*9.0f,
+        lightTarget[2]+light[2]*9.0f
     };
     float lightView[16],lightProjection[16]{};
     lookAt(lightEye,lightTarget,{0,1,0},lightView);
-    constexpr float extent=5.2f,lightNear=.1f,lightFar=18.f;
+    constexpr float extent=5.8f,lightNear=.1f,lightFar=20.f;
     lightProjection[0]=1.f/extent;
     lightProjection[5]=-1.f/extent;
     lightProjection[10]=1.f/(lightNear-lightFar);
@@ -130,15 +132,15 @@ std::vector<Vertex> cube() {
             out.push_back(v);
         }
     };
-    const std::array<float,3> gray={.52f,.52f,.52f};
+    const std::array<float,3> gray={.56f,.56f,.57f};
     face({-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1},{0,0,1},gray);
     face({1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1},{0,0,-1},gray);
     face({1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1},{1,0,0},gray);
     face({-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1},{-1,0,0},gray);
     face({-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1},{0,1,0},gray);
     face({-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1},{0,-1,0},gray);
-    const std::array<float,3> floorColor={.30f,.32f,.34f};
-    face({-6,0,-6},{-6,0,6},{6,0,6},{6,0,-6},{0,1,0},floorColor);
+    const std::array<float,3> floorColor={.42f,.44f,.47f};
+    face({-5.5f,0,-5.5f},{-5.5f,0,5.5f},{5.5f,0,5.5f},{5.5f,0,-5.5f},{0,1,0},floorColor);
     return out;
 }
 std::vector<uint32_t> shader(AAssetManager* manager, const char* file) {
@@ -172,7 +174,9 @@ public:
         const std::string aa = sampleCount==VK_SAMPLE_COUNT_2_BIT ? "2× MSAA" : "1× MSAA fallback";
         return "VULKAN ACTIVE · "+aa+"\n"+deviceName+"\nAPI "+std::to_string(VK_VERSION_MAJOR(apiVersion))+"."
             +std::to_string(VK_VERSION_MINOR(apiVersion))+" · "+std::to_string(extent.width)
-            +" × "+std::to_string(extent.height)+"\nRoblox-derived PBR + depth/strength shadows";
+            +" × "+std::to_string(extent.height)+"\nMSAA masks C:"+std::to_string((uint32_t)colorSampleMask)
+            +" D:"+std::to_string((uint32_t)depthSampleMask)
+            +"\nRoblox PBR equation subset + filtered shadows";
     }
     void start() { running=true; worker=std::thread([this]{loop();}); }
     void resize(){ resizePending=true; }
@@ -193,6 +197,8 @@ private:
     VkInstance instance=VK_NULL_HANDLE;
     VkSurfaceKHR surface=VK_NULL_HANDLE;
     VkPhysicalDevice gpu=VK_NULL_HANDLE;
+    VkPhysicalDeviceProperties gpuProperties{};
+    VkSampleCountFlags colorSampleMask=0,depthSampleMask=0;
     VkDevice device=VK_NULL_HANDLE;
     VkQueue queue=VK_NULL_HANDLE;
     uint32_t queueFamily=0,apiVersion=VK_API_VERSION_1_0;
@@ -298,7 +304,7 @@ private:
                 VkResult pr=vkGetPhysicalDeviceSurfaceSupportKHR(d,i,surface,&present);
                 if(pr==VK_SUCCESS && present) {
                     gpu=d; queueFamily=i;
-                    deviceName=p.deviceName; apiVersion=p.apiVersion;
+                    deviceName=p.deviceName; apiVersion=p.apiVersion; gpuProperties=p;
                     return;
                 }
             }
@@ -328,6 +334,13 @@ private:
         return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     }
 
+    VkSampleCountFlags imageSamples(VkFormat format,VkImageUsageFlags usage) {
+        VkImageFormatProperties props{};
+        VkResult r=vkGetPhysicalDeviceImageFormatProperties(gpu,format,VK_IMAGE_TYPE_2D,
+            VK_IMAGE_TILING_OPTIMAL,usage,0,&props);
+        return r==VK_SUCCESS ? props.sampleCounts : 0;
+    }
+
     void createSwapchain() {
         VkSurfaceCapabilitiesKHR caps{};
         vkcheck(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu,surface,&caps),"surface capabilities");
@@ -337,9 +350,25 @@ private:
         std::vector<VkSurfaceFormatKHR> formats(n);
         vkcheck(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&n,formats.data()),"surface formats");
         VkSurfaceFormatKHR chosen=formats[0];
-        for(auto f:formats) if(f.format==VK_FORMAT_B8G8R8A8_UNORM
-                && f.colorSpace==VK_COLOR_SPACE_SRGB_NONLINEAR_KHR){chosen=f;break;}
+        int bestRank=100;
+        bool foundTwoSample=false;
+        const VkSampleCountFlags deviceColorSamples=gpuProperties.limits.framebufferColorSampleCounts;
+        for(auto f:formats) {
+            if(f.format==VK_FORMAT_UNDEFINED) continue;
+            const VkSampleCountFlags supported=imageSamples(f.format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+                &deviceColorSamples;
+            const bool supportsTwo=(supported&VK_SAMPLE_COUNT_2_BIT)!=0;
+            int rank=f.format==VK_FORMAT_B8G8R8A8_UNORM ? 0
+                : f.format==VK_FORMAT_R8G8B8A8_UNORM ? 1
+                : f.format==VK_FORMAT_B8G8R8A8_SRGB ? 2
+                : f.format==VK_FORMAT_R8G8B8A8_SRGB ? 3 : 10;
+            if(f.colorSpace!=VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) rank+=20;
+            if((supportsTwo&&!foundTwoSample) || (supportsTwo==foundTwoSample&&rank<bestRank)) {
+                chosen=f; bestRank=rank; foundTwoSample=supportsTwo;
+            }
+        }
         colorFormat=chosen.format;
+        colorSampleMask=imageSamples(colorFormat,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)&deviceColorSamples;
         if(caps.currentExtent.width!=UINT32_MAX) extent=caps.currentExtent;
         else {
             uint32_t w=(uint32_t)std::max(1,ANativeWindow_getWidth(window));
@@ -397,17 +426,24 @@ private:
         vkcheck(vkGetPhysicalDeviceImageFormatProperties(gpu,colorFormat,VK_IMAGE_TYPE_2D,
             VK_IMAGE_TILING_OPTIMAL,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,0,&colorProps),
             "swapchain color attachment format support");
-        const VkFormat candidates[]={VK_FORMAT_D32_SFLOAT,VK_FORMAT_D24_UNORM_S8_UINT,VK_FORMAT_D16_UNORM};
+        colorSampleMask=colorProps.sampleCounts&gpuProperties.limits.framebufferColorSampleCounts;
+        const VkFormat candidates[]={VK_FORMAT_D24_UNORM_S8_UINT,VK_FORMAT_D32_SFLOAT,VK_FORMAT_D16_UNORM};
         VkFormat fallbackDepth=VK_FORMAT_UNDEFINED,msaaDepth=VK_FORMAT_UNDEFINED;
+        VkSampleCountFlags fallbackMask=0;
+        const VkSampleCountFlags deviceDepthSamples=gpuProperties.limits.framebufferDepthSampleCounts;
         for(auto candidate:candidates) {
             VkImageFormatProperties props{};
             VkResult r=vkGetPhysicalDeviceImageFormatProperties(gpu,candidate,VK_IMAGE_TYPE_2D,
                 VK_IMAGE_TILING_OPTIMAL,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,0,&props);
             if(r!=VK_SUCCESS || !(props.sampleCounts&VK_SAMPLE_COUNT_1_BIT)) continue;
-            if(fallbackDepth==VK_FORMAT_UNDEFINED) fallbackDepth=candidate;
-            if((colorProps.sampleCounts&VK_SAMPLE_COUNT_2_BIT)
-                    && (props.sampleCounts&VK_SAMPLE_COUNT_2_BIT)) {
+            if(fallbackDepth==VK_FORMAT_UNDEFINED) {
+                fallbackDepth=candidate;
+                fallbackMask=props.sampleCounts&deviceDepthSamples;
+            }
+            if((colorSampleMask&VK_SAMPLE_COUNT_2_BIT)
+                    && (props.sampleCounts&deviceDepthSamples&VK_SAMPLE_COUNT_2_BIT)) {
                 msaaDepth=candidate;
+                depthSampleMask=props.sampleCounts&deviceDepthSamples;
                 break;
             }
         }
@@ -421,6 +457,7 @@ private:
             if(fallbackDepth==VK_FORMAT_UNDEFINED)
                 throw std::runtime_error("No supported depth attachment format (even at 1×)");
             depthFormat=fallbackDepth;
+            depthSampleMask=fallbackMask;
             sampleCount=VK_SAMPLE_COUNT_1_BIT;
         }
         VkImageAspectFlags depthAspect=VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -445,7 +482,7 @@ private:
             }
         }
         if(!colorFound) throw std::runtime_error("No sampled color-attachment format for shadow map");
-        constexpr uint32_t shadowSize=1024;
+        constexpr uint32_t shadowSize=SHADOW_SIZE;
         createImageResource(shadowSize,shadowSize,shadowColorFormat,VK_SAMPLE_COUNT_1_BIT,
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT,
             VK_IMAGE_ASPECT_COLOR_BIT,&shadowColorImage,&shadowColorMemory,&shadowColorView);
@@ -726,7 +763,7 @@ private:
         VkImageView shadowAttachments[]={shadowColorView,shadowDepthView};
         VkFramebufferCreateInfo shadowCI{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
         shadowCI.renderPass=shadowRenderPass; shadowCI.attachmentCount=2;
-        shadowCI.pAttachments=shadowAttachments; shadowCI.width=1024; shadowCI.height=1024;
+        shadowCI.pAttachments=shadowAttachments; shadowCI.width=SHADOW_SIZE; shadowCI.height=SHADOW_SIZE;
         shadowCI.layers=1;
         vkcheck(vkCreateFramebuffer(device,&shadowCI,nullptr,&shadowFramebuffer),"shadow framebuffer");
     }
@@ -836,11 +873,11 @@ private:
         shadowClear[1].depthStencil={1.f,0};
         VkRenderPassBeginInfo shadowRP{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         shadowRP.renderPass=shadowRenderPass; shadowRP.framebuffer=shadowFramebuffer;
-        shadowRP.renderArea.extent={1024,1024};
+        shadowRP.renderArea.extent={SHADOW_SIZE,SHADOW_SIZE};
         shadowRP.clearValueCount=2; shadowRP.pClearValues=shadowClear;
         vkCmdBeginRenderPass(commandBuffer,&shadowRP,VK_SUBPASS_CONTENTS_INLINE);
-        VkViewport shadowViewport{0,0,1024,1024,0,1};
-        VkRect2D shadowScissor{{0,0},{1024,1024}};
+        VkViewport shadowViewport{0,0,(float)SHADOW_SIZE,(float)SHADOW_SIZE,0,1};
+        VkRect2D shadowScissor{{0,0},{SHADOW_SIZE,SHADOW_SIZE}};
         vkCmdSetViewport(commandBuffer,0,1,&shadowViewport);
         vkCmdSetScissor(commandBuffer,0,1,&shadowScissor);
         vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,shadowPipeline);
@@ -852,7 +889,7 @@ private:
         vkCmdEndRenderPass(commandBuffer);
 
         VkClearValue clear[3]{};
-        clear[0].color={{.035f,.047f,.070f,1.f}};
+        clear[0].color={{.30f,.48f,.68f,1.f}};
         clear[1].depthStencil={1.f,0};
         VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         rp.renderPass=renderPass; rp.framebuffer=framebuffers[index];
