@@ -3,9 +3,12 @@ package com.bobdoors.rendererhost;
 import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.Display;
+import android.view.WindowManager;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -20,13 +23,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private final Runnable fpsUpdate = new Runnable() {
         @Override public void run() {
             if (surfaceReady && fpsOverlay != null) {
-                fpsOverlay.setText("FPS: " + NativeVulkan.getFps() + "  ·  " + NativeVulkan.getMsaaSamples() + "× MSAA");
+                updatePreferredRefreshRate();
+                fpsOverlay.setText("FPS: " + NativeVulkan.getFps() + "  ·  " + NativeVulkan.getMsaaSamples() + "× MSAA  ·  " + Math.round(activeRefreshRate) + "Hz");
                 fpsHandler.postDelayed(this, 500);
             }
         }
     };
     private SurfaceHolder currentHolder;
     private boolean surfaceReady;
+    private float activeRefreshRate = 60f;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -124,11 +129,32 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private void startRenderer() {
         if (currentHolder == null) return;
+        updatePreferredRefreshRate();
         Surface surface = currentHolder.getSurface();
         if (surface == null || !surface.isValid()) return;
-        status.setText(NativeVulkan.start(surface, getAssets()));
+        status.setText(NativeVulkan.start(surface, getAssets()) + "\nVSync refresh: " + Math.round(activeRefreshRate) + "Hz");
         fpsHandler.removeCallbacks(fpsUpdate);
         fpsHandler.post(fpsUpdate);
+    }
+
+
+    private void updatePreferredRefreshRate() {
+        Display display = getWindowManager().getDefaultDisplay();
+        if (display == null) return;
+        float hz = display.getRefreshRate();
+        if (hz < 30f) return;
+        activeRefreshRate = hz;
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        if (Math.abs(params.preferredRefreshRate - hz) > 0.5f) {
+            params.preferredRefreshRate = hz;
+            getWindow().setAttributes(params);
+        }
+        if (Build.VERSION.SDK_INT >= 30 && currentHolder != null) {
+            Surface surface = currentHolder.getSurface();
+            if (surface != null && surface.isValid()) {
+                surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+            }
+        }
     }
 
     private int dp(float value) {
