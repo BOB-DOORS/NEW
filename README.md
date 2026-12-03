@@ -33,22 +33,23 @@ The PBR shader path exposes these numeric coefficients:
 - BRDF fit output scale: `(-1.04, 1.04)`
 - Environment roughness LOD factor: `5.0`
 
-The original shader samples a two-channel shadow texture (stored depth and
-strength) and compares projected receiver depth against that sample. Its
-shadow bias/attenuation values come from a runtime constant buffer. This app
-uses the same general depth/strength comparison shape, 3×3 PCF filtering, and
-a test receiver bias. The runtime constant buffer is not available here.
+The extracted PBR fragment samples a two-channel shadow texture (stored depth
+and strength), computes `step(storedDepth, projectedDepth)`, scales it with
+`clamp(CB0[29].z + CB0[29].w * abs(projectedDepth - 0.5), 0, 1)`, and multiplies
+by the skylight visibility channel. The current shader ports that attenuation
+equation and keeps a 3×3 PCF filter, but uses documented test values for the
+runtime CB0 terms and neutral skylight visibility because the original runtime
+constant buffer and light-grid texture are not supplied.
 
 ## Rendering changes
 
 - Single gray 2×2×2 cube and a 12×12 baseplate.
 - 1024×1024 depth-backed shadow target; shadow updates every frame.
 - 3×3 PCF depth/strength comparison to render a visible floor shadow.
-- Vulkan 2× MSAA color/depth render targets, resolved to the swapchain.
+- Vulkan 2× MSAA color/depth render targets when the selected formats support it; otherwise a correct single-sample swapchain render pass is used.
 - Projection uses the real swapchain aspect ratio; no fixed 16:9 viewport.
 - Native render-loop FPS displayed on screen.
-- The app requires device support for 2× color and depth MSAA. Unsupported
-  devices show an explicit initialization error rather than silently using 1×.
+- The app does not require MSAA support. The FPS overlay reports the selected sample count.
 
 ## Scope
 
