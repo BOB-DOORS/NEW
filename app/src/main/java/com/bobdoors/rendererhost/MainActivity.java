@@ -5,19 +5,16 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.opengl.GLSurfaceView;
 import android.widget.TextView;
 
 import java.io.IOException;
@@ -27,7 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class MainActivity extends Activity implements SurfaceHolder.Callback {
+public final class MainActivity extends Activity {
     private static final int REQUEST_NATIVE_FOLDER = 4101;
     private static final String PREFS = "native_renderer_host";
     private static final String PREF_FOLDER_URI = "native_folder_uri";
@@ -45,6 +42,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private TextView bundleStatus;
     private TextView surfaceStatus;
+    private GLSurfaceView glView;
     private Uri nativeFolderUri;
 
     @Override
@@ -61,10 +59,17 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         root.setBackgroundColor(Color.rgb(13, 17, 24));
         root.setFitsSystemWindows(true);
 
-        SurfaceView surface = new SurfaceView(this);
-        surface.setBackgroundColor(Color.rgb(20, 27, 38));
-        surface.getHolder().addCallback(this);
-        root.addView(surface, new FrameLayout.LayoutParams(
+        glView = new GLSurfaceView(this);
+        glView.setEGLContextClientVersion(2);
+        glView.setPreserveEGLContextOnPause(true);
+        glView.setRenderer(new CubeRenderer(() -> runOnUiThread(() -> {
+            if (surfaceStatus != null) {
+                surfaceStatus.setText("OpenGL ES 2.0: GPU cube rendering active");
+                surfaceStatus.setTextColor(Color.rgb(130, 220, 164));
+            }
+        })));
+        glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        root.addView(glView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -80,7 +85,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         overlay.addView(title, matchWrap());
 
         TextView subtitle = label(
-                "Android surface and ARM64 native-library checker",
+                "OpenGL ES 2.0 rotating cube and ARM64 library checker",
                 12, Color.rgb(170, 183, 201));
         overlay.addView(subtitle, matchWrap());
 
@@ -309,53 +314,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     @Override
-    public void surfaceCreated(SurfaceHolder holder) {
-        surfaceStatus.setText("Surface: created");
-        drawStatusFrame(holder);
-    }
-
-    @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (width > 0 && height > 0) {
-            surfaceStatus.setText("Surface: " + width + " × " + height + " pixels");
-            drawStatusFrame(holder);
-        } else {
-            surfaceStatus.setText("Surface: waiting for a non-zero size");
+    protected void onPause() {
+        if (glView != null) {
+            glView.onPause();
         }
+        super.onPause();
     }
 
     @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {
-        surfaceStatus.setText("Surface: destroyed");
-    }
-
-    private void drawStatusFrame(SurfaceHolder holder) {
-        Canvas canvas = null;
-
-        try {
-            canvas = holder.lockCanvas();
-            if (canvas == null || canvas.getWidth() <= 0 || canvas.getHeight() <= 0) {
-                return;
-            }
-
-            canvas.drawColor(Color.rgb(20, 27, 38));
-
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(Color.rgb(210, 220, 235));
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTextSize(dp(18));
-            canvas.drawText("Android Surface Ready",
-                    canvas.getWidth() / 2f, canvas.getHeight() / 2f, paint);
-
-            paint.setColor(Color.rgb(145, 160, 180));
-            paint.setTextSize(dp(12));
-            canvas.drawText("Renderer is not initialized",
-                    canvas.getWidth() / 2f,
-                    canvas.getHeight() / 2f + dp(25), paint);
-        } finally {
-            if (canvas != null) {
-                holder.unlockCanvasAndPost(canvas);
-            }
+    protected void onResume() {
+        super.onResume();
+        if (glView != null) {
+            glView.onResume();
         }
     }
 
