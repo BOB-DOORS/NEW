@@ -1,14 +1,24 @@
 # Vulkan Roblox-style PBR renderer
 
-An independent Vulkan-only Android ARM64 scene renderer. The demo draws a gray
-plastic-style cube over a baseplate, with a sky backdrop, directional lighting,
-a filtered shadow map, hardware MSAA when the selected formats support it, and
-a live FPS / active-refresh overlay.
+An independent Vulkan-only Android ARM64 scene renderer. The current demo draws
+a gray plastic-style cube over a baseplate with directional lighting, a filtered
+shadow map, an analytic sky, hardware MSAA when supported, and a live
+FPS / active-refresh overlay.
 
-## Build
+## Rendering update
 
-GitHub Actions compiles the Vulkan shaders to SPIR-V and builds the ARM64 APK
-with the Android NDK and CMake.
+The fragment shader now uses an energy-conserving Cook-Torrance lighting model
+with GGX normal distribution, Smith-Schlick geometry, Schlick Fresnel, and
+the recovered Roblox roughness / BRDF-fit constants. Diffuse and specular
+responses are separated, and the environment approximation is roughness-aware.
+
+The sky shader now uses an analytic Rayleigh + Mie atmosphere approximation,
+a sun disc, and a forward-scattering halo. It requires no cubemap, lookup
+texture, or additional descriptor, keeping the path light enough for mobile.
+
+The shadow pass retains the recovered Roblox depth / strength attenuation form
+and weighted 3x3 PCF. Receiver bias is slope-aware. This is still one directional
+shadow map, not Rustudio's four-cascade EVSM system.
 
 ## Roblox mobile shader-pack work
 
@@ -18,40 +28,28 @@ visibility equation:
 
 `(1 - step(storedDepth, receiverDepth) * clamp(CB0[29].z + CB0[29].w * abs(receiverDepth - 0.5), 0, 1) * storedStrength) * skylightVisibility`
 
-The current Vulkan fragment shader ports that comparison and attenuation
-shape, including the extracted albedo-squared lighting structure, exposure
-mapping, roughness mapping and BRDF-fit coefficients. The demo adds slope bias
-and weighted 3×3 PCF to stabilize its generated shadow map.
+The standalone shader uses the recovered roughness and BRDF-fit coefficients,
+gamma-2 material linearisation, and sqrt/exposure output conversion. The
+runtime constant buffers, diffuse/specular maps, light grid, skylight grid, and
+prefiltered environment cube are not part of this minimal sample scene.
 
-The extracted material shader expects runtime constant buffers, diffuse and
-specular textures, a light map, a skylight grid, and a prefiltered environment
-cube. This sample scene does not have those Roblox runtime resources, so
-lighting, skylight, environment reflection, and the CB0 terms are documented
-test inputs rather than claimed Roblox defaults.
+## Android performance
 
-The APK's packs also contain EVSM blur/copy/remap/clear programs. Their full
-engine render graph and runtime resource setup are not reproduced in this demo.
+- 1536 x 1536 directional shadow target, depth/strength output, slope bias,
+  and weighted 3x3 PCF.
+- Hardware 2x MSAA when available; 4x is accepted if 2x is unavailable;
+  otherwise a valid 1x render pass is used.
+- Surface-format selection checks Vulkan image-format sample masks and the
+  device color/depth sample limits.
+- FIFO presentation follows Android display refresh. There is no hard-coded
+  60 FPS limiter; the overlay reports FPS, sample count, and active Hz.
+- The shaders use fixed-cost loops and no extra texture bindings.
 
-## Rendering
-
-- Gray 2×2×2 cube and 11×11 baseplate.
-- Blue sky backdrop and higher three-quarter camera angle.
-- 1536×1536 shadow target with depth/strength output, slope bias, and weighted
-  3×3 PCF filtering.
-- Hardware 2× MSAA when available; 4× is accepted if 2× is not exposed;
-  otherwise a valid 1× render pass is used.
-- Surface-format selection checks the actual Vulkan format sample masks plus
-  the device's color/depth sample limits instead of rejecting the GPU at device
-  selection.
-- FIFO presentation follows the Android display refresh. The Activity requests
-  the currently active display refresh rate and the overlay reports the FPS,
-  selected MSAA count, and active Hz. There is no hard-coded 60 FPS limiter.
-- Projection follows the live swapchain aspect ratio.
-
-## Scope
+## Scope and known gaps
 
 This is not the official Roblox renderer and does not load or call
-`libroblox.so`. It is a Vulkan implementation of selected shader math and
-one small scene. Roblox's complete EVSM preprocessing/filtering, original
-runtime constant buffers, actual light-grid textures, environment cubemap,
-material textures, and engine render graph are still outside this prototype.
+`libroblox.so`. It remains a single-scene Vulkan prototype. It does not yet
+implement Rustudio's cascaded EVSM sun shadows, local-light shadow atlas,
+3D light grid, environment probes, real Roblox material textures, HDR scene
+target, SSAO, bloom, or depth of field. Those systems need the corresponding
+scene resources and render passes, not just additional fragment-shader code.
