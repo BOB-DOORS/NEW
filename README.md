@@ -44,6 +44,8 @@ prefiltered environment cube are not part of this minimal sample scene.
 - FIFO presentation follows Android display refresh. There is no hard-coded
   60 FPS limiter; the overlay reports FPS, sample count, and active Hz.
 - The shaders use fixed-cost loops and no extra texture bindings.
+- The frame loop no longer calls `vkQueueWaitIdle` after every frame; it relies on the frame fence and ordered graphics/present queue operations to avoid a CPU-side present stall.
+- Vertex normals use an inverse-transpose normal matrix for correct lighting under non-uniform scale.
 
 ## Scope and known gaps
 
