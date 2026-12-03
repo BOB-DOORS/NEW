@@ -230,8 +230,8 @@ private:
     VkFramebuffer shadowFramebuffer=VK_NULL_HANDLE;
 
     VkRenderPass renderPass=VK_NULL_HANDLE,shadowRenderPass=VK_NULL_HANDLE;
-    VkPipelineLayout pipelineLayout=VK_NULL_HANDLE,shadowPipelineLayout=VK_NULL_HANDLE;
-    VkPipeline pipeline=VK_NULL_HANDLE,shadowPipeline=VK_NULL_HANDLE;
+    VkPipelineLayout pipelineLayout=VK_NULL_HANDLE,shadowPipelineLayout=VK_NULL_HANDLE,skyPipelineLayout=VK_NULL_HANDLE;
+    VkPipeline pipeline=VK_NULL_HANDLE,shadowPipeline=VK_NULL_HANDLE,skyPipeline=VK_NULL_HANDLE;
     VkDescriptorSetLayout descriptorSetLayout=VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool=VK_NULL_HANDLE;
     VkDescriptorSet descriptorSet=VK_NULL_HANDLE;
@@ -668,15 +668,20 @@ private:
         VkShaderModule vs=shaderModule("vulkan/cube.vert.spv");
         VkShaderModule fs=VK_NULL_HANDLE;
         VkShaderModule shadowVS=VK_NULL_HANDLE,shadowFS=VK_NULL_HANDLE;
+        VkShaderModule skyVS=VK_NULL_HANDLE,skyFS=VK_NULL_HANDLE;
         try {
             fs=shaderModule("vulkan/cube.frag.spv");
             shadowVS=shaderModule("vulkan/shadow.vert.spv");
             shadowFS=shaderModule("vulkan/shadow.frag.spv");
+            skyVS=shaderModule("vulkan/sky.vert.spv");
+            skyFS=shaderModule("vulkan/sky.frag.spv");
         } catch(...) {
             if(vs) vkDestroyShaderModule(device,vs,nullptr);
             if(fs) vkDestroyShaderModule(device,fs,nullptr);
             if(shadowVS) vkDestroyShaderModule(device,shadowVS,nullptr);
             if(shadowFS) vkDestroyShaderModule(device,shadowFS,nullptr);
+            if(skyVS) vkDestroyShaderModule(device,skyVS,nullptr);
+            if(skyFS) vkDestroyShaderModule(device,skyFS,nullptr);
             throw;
         }
         VkVertexInputBindingDescription binding{0,sizeof(Vertex),VK_VERTEX_INPUT_RATE_VERTEX};
@@ -757,8 +762,37 @@ private:
         shadowCI.subpass=0;
         vkcheck(vkCreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&shadowCI,nullptr,&shadowPipeline),
                 "shadow graphics pipeline");
+
+        VkPipelineLayoutCreateInfo skyLayout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        vkcheck(vkCreatePipelineLayout(device,&skyLayout,nullptr,&skyPipelineLayout),"sky pipeline layout");
+        VkPipelineVertexInputStateCreateInfo skyVI{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+        VkPipelineDepthStencilStateCreateInfo skyDS{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+        skyDS.depthTestEnable=VK_FALSE; skyDS.depthWriteEnable=VK_FALSE;
+        skyDS.depthCompareOp=VK_COMPARE_OP_ALWAYS;
+        VkPipelineRasterizationStateCreateInfo skyRS=rs;
+        VkPipelineMultisampleStateCreateInfo skyMS{};
+        skyMS.sType=VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        skyMS.rasterizationSamples=sampleCount;
+        VkPipelineShaderStageCreateInfo skyStages[2]{};
+        skyStages[0]={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        skyStages[0].stage=VK_SHADER_STAGE_VERTEX_BIT; skyStages[0].module=skyVS;
+        skyStages[0].pName="main";
+        skyStages[1]={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+        skyStages[1].stage=VK_SHADER_STAGE_FRAGMENT_BIT; skyStages[1].module=skyFS;
+        skyStages[1].pName="main";
+        VkGraphicsPipelineCreateInfo skyCI{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+        skyCI.stageCount=2; skyCI.pStages=skyStages; skyCI.pVertexInputState=&skyVI;
+        skyCI.pInputAssemblyState=&ia; skyCI.pViewportState=&vp;
+        skyCI.pRasterizationState=&skyRS; skyCI.pMultisampleState=&skyMS;
+        skyCI.pDepthStencilState=&skyDS; skyCI.pColorBlendState=&cb;
+        skyCI.pDynamicState=&dyn; skyCI.layout=skyPipelineLayout;
+        skyCI.renderPass=renderPass; skyCI.subpass=0;
+        vkcheck(vkCreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&skyCI,nullptr,&skyPipeline),
+                "sky graphics pipeline");
+
         vkDestroyShaderModule(device,vs,nullptr); vkDestroyShaderModule(device,fs,nullptr);
         vkDestroyShaderModule(device,shadowVS,nullptr); vkDestroyShaderModule(device,shadowFS,nullptr);
+        vkDestroyShaderModule(device,skyVS,nullptr); vkDestroyShaderModule(device,skyFS,nullptr);
     }
 
     void createFramebuffers() {
@@ -801,9 +835,12 @@ private:
         shadowFramebuffer=VK_NULL_HANDLE;
         if(pipeline) vkDestroyPipeline(device,pipeline,nullptr); pipeline=VK_NULL_HANDLE;
         if(shadowPipeline) vkDestroyPipeline(device,shadowPipeline,nullptr); shadowPipeline=VK_NULL_HANDLE;
+        if(skyPipeline) vkDestroyPipeline(device,skyPipeline,nullptr); skyPipeline=VK_NULL_HANDLE;
         if(pipelineLayout) vkDestroyPipelineLayout(device,pipelineLayout,nullptr); pipelineLayout=VK_NULL_HANDLE;
         if(shadowPipelineLayout) vkDestroyPipelineLayout(device,shadowPipelineLayout,nullptr);
         shadowPipelineLayout=VK_NULL_HANDLE;
+        if(skyPipelineLayout) vkDestroyPipelineLayout(device,skyPipelineLayout,nullptr);
+        skyPipelineLayout=VK_NULL_HANDLE;
         if(renderPass) vkDestroyRenderPass(device,renderPass,nullptr); renderPass=VK_NULL_HANDLE;
         if(shadowRenderPass) vkDestroyRenderPass(device,shadowRenderPass,nullptr);
         shadowRenderPass=VK_NULL_HANDLE;
@@ -908,11 +945,12 @@ private:
         rp.renderPass=renderPass; rp.framebuffer=framebuffers[index];
         rp.renderArea.extent=extent; rp.clearValueCount=sampleCount!=VK_SAMPLE_COUNT_1_BIT ? 3 : 2; rp.pClearValues=clear;
         vkCmdBeginRenderPass(commandBuffer,&rp,VK_SUBPASS_CONTENTS_INLINE);
-        // Use the actual swapchain aspect ratio. No fixed 16:9 crop or stretched quad.
         VkViewport viewport{0,0,(float)extent.width,(float)extent.height,0,1};
         VkRect2D scissor{{0,0},extent};
         vkCmdSetViewport(commandBuffer,0,1,&viewport);
         vkCmdSetScissor(commandBuffer,0,1,&scissor);
+        vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,skyPipeline);
+        vkCmdDraw(commandBuffer,3,1,0,0);
         vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
         vkCmdBindDescriptorSets(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelineLayout,
                                 0,1,&descriptorSet,0,nullptr);
