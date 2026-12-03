@@ -9,10 +9,10 @@ layout(location=4) in vec3 cameraPosition;
 layout(location=5) in vec2 materialParams;
 layout(location=0) out vec4 outColor;
 
-const float PI = 3.14159265358979323846;
-const float SHADOW_STRENGTH = 0.94;
-const float SKYLIGHT_VISIBILITY = 0.94;
-const float EXPOSURE = 1.25;
+const float PI=3.14159265358979323846;
+const float SHADOW_STRENGTH=0.94;
+const float SKYLIGHT_VISIBILITY=0.94;
+const float EXPOSURE=1.25;
 
 float distributionGGX(float nDotH,float roughness) {
     float a=roughness*roughness;
@@ -41,11 +41,12 @@ vec3 fresnelRoughness(float cosTheta,vec3 f0,float roughness) {
     return f0+(max(vec3(1.0-roughness),f0)-f0)*f;
 }
 
-float shadowTap(vec2 uv,float receiverDepth,float bias) {
-    vec2 stored=texture(shadowMap,uv).rg;
-    float occlusion=step(stored.x,receiverDepth-bias)
-        *clamp(stored.y,0.0,1.0)*SHADOW_STRENGTH;
-    return 1.0-occlusion;
+float chebyshev(float receiverDepth,float mean,float secondMoment) {
+    if(receiverDepth<=mean) return 1.0;
+    float variance=max(secondMoment-mean*mean,0.00035);
+    float delta=receiverDepth-mean;
+    float probability=variance/(variance+delta*delta);
+    return clamp((probability-0.12)/0.88,0.0,1.0);
 }
 
 float filteredShadow(vec4 clip,vec3 normal,vec3 lightDirection) {
@@ -59,14 +60,30 @@ float filteredShadow(vec4 clip,vec3 normal,vec3 lightDirection) {
     float bias=max(0.00018,0.00115*(1.0-nDotL));
     vec2 texel=1.25/vec2(textureSize(shadowMap,0));
     const float weights[3]=float[](1.0,2.0,1.0);
-    float sum=0.0;
+    vec2 moments=vec2(0.0);
     for(int y=-1;y<=1;y++) {
         for(int x=-1;x<=1;x++) {
-            sum+=shadowTap(uv+vec2(x,y)*texel,p.z,bias)
-                *weights[x+1]*weights[y+1];
+            moments+=texture(shadowMap,uv+vec2(x,y)*texel).rg
+                *(weights[x+1]*weights[y+1]);
         }
     }
-    return mix(1.0,sum/16.0,SKYLIGHT_VISIBILITY);
+    moments/=16.0;
+    float visibility=chebyshev(p.z-bias,moments.x,moments.y);
+    return mix(1.0,visibility,SHADOW_STRENGTH*SKYLIGHT_VISIBILITY);
+}
+
+vec3 environmentSky(vec3 direction,vec3 sunDirection) {
+    float elevation=clamp(direction.y,-0.15,1.0);
+    float horizon=smoothstep(-0.10,0.78,elevation);
+    vec3 color=mix(vec3(0.20,0.31,0.48),vec3(0.13,0.32,0.62),horizon);
+    float mu=max(dot(normalize(direction),sunDirection),0.0);
+    color+=vec3(1.0,0.86,0.68)
+        *(pow(mu,40.0)*0.16+pow(mu,10.0)*0.018);
+    return color;
+}
+
+vec3 acesToneMap(vec3 x) {
+    return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0);
 }
 
 void main() {
@@ -101,10 +118,9 @@ void main() {
         *(1.0-metallic)*albedo*(ambientA+ambientB*0.82);
 
     vec3 reflected=reflect(-v,n);
-    float skyLerp=clamp(reflected.y*0.5+0.5,0.0,1.0);
-    vec3 environment=mix(vec3(0.20,0.31,0.48),vec3(0.43,0.57,0.73),skyLerp);
+    vec3 environment=environmentSky(reflected,l);
     vec3 environmentSpecular=environment*fresnelRoughness(nDotV,f0,roughness)
         *(1.0-0.55*roughness);
-    vec3 shaded=direct+ambient+environmentSpecular*0.72;
-    outColor=vec4(pow(clamp(shaded*EXPOSURE,0.0,1.0),vec3(1.0/2.2)),1.0);
+    vec3 shaded=(direct+ambient+environmentSpecular*0.72)*EXPOSURE;
+    outColor=vec4(pow(acesToneMap(max(shaded,vec3(0.0))),vec3(1.0/2.2)),1.0);
 }
