@@ -54,7 +54,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         status = new TextView(this);
-        status.setText("Vulkan-only renderer · Gray cube · 16:9\nWaiting for Android surface…");
+        status.setText("Vulkan-only renderer · InstanceScene JSON\nWaiting for Android surface…");
         status.setTextColor(Color.WHITE);
         status.setTextSize(13);
         status.setGravity(Gravity.START);
@@ -132,7 +132,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         updatePreferredRefreshRate();
         Surface surface = currentHolder.getSurface();
         if (surface == null || !surface.isValid()) return;
-        status.setText(NativeVulkan.start(surface, getAssets()) + "\nVSync refresh: " + Math.round(activeRefreshRate) + "Hz");
+        try {
+            float[] instances = InstanceScene.load(this);
+            String rendererStatus = NativeVulkan.start(surface, getAssets(), instances);
+            status.setText(rendererStatus + "\nInstances: " + (instances.length / InstanceScene.FLOATS_PER_INSTANCE)
+                    + " · VSync refresh: " + Math.round(activeRefreshRate) + "Hz");
+        } catch (Exception e) {
+            status.setText("Instance scene load failed\n" + e.getMessage());
+            return;
+        }
         fpsHandler.removeCallbacks(fpsUpdate);
         fpsHandler.post(fpsUpdate);
     }
