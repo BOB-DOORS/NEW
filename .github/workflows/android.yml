@@ -50,10 +50,14 @@ jobs:
           glslc --target-env=vulkan1.0 app/src/main/shaders/cube.frag -o app/src/main/assets/vulkan/cube.frag.spv
           glslc --target-env=vulkan1.0 app/src/main/shaders/shadow.vert -o app/src/main/assets/vulkan/shadow.vert.spv
           glslc --target-env=vulkan1.0 app/src/main/shaders/shadow.frag -o app/src/main/assets/vulkan/shadow.frag.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/sky.vert -o app/src/main/assets/vulkan/sky.vert.spv
+          glslc --target-env=vulkan1.0 app/src/main/shaders/sky.frag -o app/src/main/assets/vulkan/sky.frag.spv
           test -s app/src/main/assets/vulkan/cube.vert.spv
           test -s app/src/main/assets/vulkan/cube.frag.spv
           test -s app/src/main/assets/vulkan/shadow.vert.spv
           test -s app/src/main/assets/vulkan/shadow.frag.spv
+          test -s app/src/main/assets/vulkan/sky.vert.spv
+          test -s app/src/main/assets/vulkan/sky.frag.spv
 
       - name: Install Gradle 9.6.0
         uses: gradle/actions/setup-gradle@v6
