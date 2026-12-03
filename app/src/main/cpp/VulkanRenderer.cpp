@@ -988,7 +988,10 @@ private:
         VkResult pr=vkQueuePresentKHR(queue,&pi);
         if(pr==VK_ERROR_OUT_OF_DATE_KHR||pr==VK_SUBOPTIMAL_KHR) resizePending=true;
         else vkcheck(pr,"present image");
-        vkQueueWaitIdle(queue);
+        // The graphics and present operations use the same queue, so queue order
+        // consumes the render semaphore before its next signal. The frame fence
+        // already protects the command buffer; avoid stalling the CPU on present.
+
     }
 
     void recreate() {
