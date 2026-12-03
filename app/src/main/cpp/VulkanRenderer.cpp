@@ -29,7 +29,7 @@ void vkcheck(VkResult r, const char* name) {
     if (r != VK_SUCCESS) throw std::runtime_error(std::string(name) + " failed: " + std::to_string((int)r));
 }
 
-struct Vertex { float p[3], n[3], c[3]; };
+struct Vertex { float p[3], n[3]; };
 struct Push { float mvp[16], model[16]; };
 static_assert(sizeof(Push) == 128);
 
@@ -64,22 +64,21 @@ std::vector<Vertex> cube() {
     out.reserve(36);
     auto face=[&](std::array<float,3> a, std::array<float,3> b,
                   std::array<float,3> c, std::array<float,3> d,
-                  std::array<float,3> n, std::array<float,3> color) {
+                  std::array<float,3> n) {
         const std::array<std::array<float,3>,6> pts={a,b,c,a,c,d};
         for (const auto& p:pts) {
             Vertex v{};
             std::copy(p.begin(),p.end(),v.p);
             std::copy(n.begin(),n.end(),v.n);
-            std::copy(color.begin(),color.end(),v.c);
             out.push_back(v);
         }
     };
-    face({-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1},{0,0,1},{.82f,.23f,.20f});
-    face({1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1},{0,0,-1},{.20f,.72f,.32f});
-    face({1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1},{1,0,0},{.20f,.43f,.86f});
-    face({-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1},{-1,0,0},{.86f,.66f,.18f});
-    face({-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1},{0,1,0},{.58f,.30f,.82f});
-    face({-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1},{0,-1,0},{.15f,.68f,.76f});
+    face({-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1},{0,0,1});
+    face({1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1},{0,0,-1});
+    face({1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1},{1,0,0});
+    face({-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1},{-1,0,0});
+    face({-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1},{0,1,0});
+    face({-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1},{0,-1,0});
     return out;
 }
 
@@ -354,14 +353,13 @@ private:
         stages[1].stage=VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module=fs; stages[1].pName="main";
 
         VkVertexInputBindingDescription binding{0,sizeof(Vertex),VK_VERTEX_INPUT_RATE_VERTEX};
-        VkVertexInputAttributeDescription attr[3]={
+        VkVertexInputAttributeDescription attr[2]={
             {0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,p)},
-            {1,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,n)},
-            {2,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,c)}
+            {1,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,n)}
         };
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         vi.vertexBindingDescriptionCount=1; vi.pVertexBindingDescriptions=&binding;
-        vi.vertexAttributeDescriptionCount=3; vi.pVertexAttributeDescriptions=attr;
+        vi.vertexAttributeDescriptionCount=2; vi.pVertexAttributeDescriptions=attr;
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
@@ -472,14 +470,25 @@ private:
         rp.renderPass=renderPass; rp.framebuffer=framebuffers[index];
         rp.renderArea.extent=extent; rp.clearValueCount=2; rp.pClearValues=clear;
         vkCmdBeginRenderPass(commandBuffer,&rp,VK_SUBPASS_CONTENTS_INLINE);
-        VkViewport viewport{0,0,(float)extent.width,(float)extent.height,0,1};
-        VkRect2D scissor{{0,0},extent};
+        // Fit the camera into a centered 16:9 viewport. This keeps the cube's
+        // projected proportions stable on ultra-wide phone displays.
+        constexpr float outputAspect=16.0f/9.0f;
+        uint32_t viewWidth=extent.width, viewHeight=extent.height;
+        if ((float)extent.width/(float)extent.height > outputAspect) {
+            viewWidth=std::max(1u,(uint32_t)((float)extent.height*outputAspect));
+        } else {
+            viewHeight=std::max(1u,(uint32_t)((float)extent.width/outputAspect));
+        }
+        const uint32_t viewX=(extent.width-viewWidth)/2;
+        const uint32_t viewY=(extent.height-viewHeight)/2;
+        VkViewport viewport{(float)viewX,(float)viewY,(float)viewWidth,(float)viewHeight,0,1};
+        VkRect2D scissor{{(int32_t)viewX,(int32_t)viewY},{viewWidth,viewHeight}};
         vkCmdSetViewport(commandBuffer,0,1,&viewport); vkCmdSetScissor(commandBuffer,0,1,&scissor);
         vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
         VkDeviceSize offset=0;
         vkCmdBindVertexBuffers(commandBuffer,0,1,&vertexBuffer,&offset);
         float t=std::chrono::duration<float>(std::chrono::steady_clock::now()-startTime).count();
-        Push p{}; matrices(t,(float)extent.width/(float)extent.height,p);
+        Push p{}; matrices(t,(float)viewWidth/(float)viewHeight,p);
         vkCmdPushConstants(commandBuffer,pipelineLayout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(p),&p);
         vkCmdDraw(commandBuffer,vertexCount,1,0,0);
         vkCmdEndRenderPass(commandBuffer);
