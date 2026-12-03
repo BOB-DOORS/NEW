@@ -440,13 +440,19 @@ private:
             VkImageFormatProperties props{};
             VkResult r=vkGetPhysicalDeviceImageFormatProperties(gpu,candidate,VK_IMAGE_TYPE_2D,
                 VK_IMAGE_TILING_OPTIMAL,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,0,&props);
-            if(r!=VK_SUCCESS || !(props.sampleCounts&VK_SAMPLE_COUNT_1_BIT)) continue;
-            if(fallbackDepth==VK_FORMAT_UNDEFINED) {
+            if(r==VK_SUCCESS && (props.sampleCounts&VK_SAMPLE_COUNT_1_BIT)
+                    && fallbackDepth==VK_FORMAT_UNDEFINED) {
                 fallbackDepth=candidate;
                 fallbackMask=props.sampleCounts&deviceDepthSamples;
             }
-            for(auto samples:requestedSamples) {
-                if((colorSampleMask&samples)&&(props.sampleCounts&deviceDepthSamples&samples)) {
+        }
+        for(auto samples:requestedSamples) {
+            if(!(colorSampleMask&samples)) continue;
+            for(auto candidate:candidates) {
+                VkImageFormatProperties props{};
+                VkResult r=vkGetPhysicalDeviceImageFormatProperties(gpu,candidate,VK_IMAGE_TYPE_2D,
+                    VK_IMAGE_TILING_OPTIMAL,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,0,&props);
+                if(r==VK_SUCCESS && (props.sampleCounts&deviceDepthSamples&samples)) {
                     msaaDepth=candidate;
                     sampleCount=samples;
                     depthSampleMask=props.sampleCounts&deviceDepthSamples;
