@@ -77,7 +77,8 @@ void lookAt(const std::array<float,3>& eye,const std::array<float,3>& center,
     std::memcpy(m,values,sizeof(values));
 }
 void makeScene(float aspect,const instance_scene::Bounds& bounds,
-               SceneUniform& scene,float* lightMvp,SkyPush& sky,float time) {
+               SceneUniform& scene,float* lightMvp,SkyPush& sky,float time,
+               float orbitYaw,float orbitPitch,float cameraZoom) {
     const float radius=std::max(bounds.radius,1.0f);
     const auto& center=bounds.center;
     const float model[16]={
@@ -88,10 +89,17 @@ void makeScene(float aspect,const instance_scene::Bounds& bounds,
     };
     std::memcpy(scene.cubeModel,model,sizeof(model));
     const float verticalTan=std::tan(22.5f*0.01745329252f);
-    const float horizontalTan=verticalTan*std::max(aspect,0.01f);
+    const float safeAspect=std::max(aspect,0.01f);
+    const float horizontalTan=verticalTan*safeAspect;
     const float limitingTan=std::min(verticalTan,horizontalTan);
-    const float cameraDistance=radius*1.10f/std::sin(std::atan(limitingTan));
-    const auto direction=normalize3({0.55f,0.43f,0.68f});
+    const float fitDistance=radius*1.12f/std::sin(std::atan(limitingTan));
+    const float baseYaw=std::atan2(0.55f,0.68f);
+    const float basePitch=std::atan2(0.43f,std::sqrt(0.55f*0.55f+0.68f*0.68f));
+    const float yaw=baseYaw+orbitYaw;
+    const float pitch=std::clamp(basePitch+orbitPitch,-1.40f,1.40f);
+    const float cp=std::cos(pitch);
+    const auto direction=normalize3({std::sin(yaw)*cp,std::sin(pitch),std::cos(yaw)*cp});
+    const float cameraDistance=fitDistance*std::clamp(cameraZoom,0.25f,4.0f);
     const std::array<float,3> camera={
         center[0]+direction[0]*cameraDistance,
         center[1]+direction[1]*cameraDistance,
@@ -104,21 +112,21 @@ void makeScene(float aspect,const instance_scene::Bounds& bounds,
     std::copy(right.begin(),right.end(),sky.cameraRight);
     std::copy(up.begin(),up.end(),sky.cameraUp);
     std::copy(forward.begin(),forward.end(),sky.cameraForward);
+    sky.cameraRight[3]=sky.cameraUp[3]=sky.cameraForward[3]=0.0f;
     sky.lens[0]=verticalTan;
-    sky.lens[1]=std::max(aspect,0.01f);
+    sky.lens[1]=safeAspect;
     sky.lens[2]=time;
     sky.lens[3]=0.56f;
     const auto sun=normalize3({-0.46f,0.84f,0.29f});
     std::copy(sun.begin(),sun.end(),sky.sunDirection);
-    sky.cameraRight[3]=sky.cameraUp[3]=sky.cameraForward[3]=0.0f;
-    sky.lens[3]=0.56f;
     sky.sunDirection[3]=0.0f;
 
     float view[16],projection[16]{};
     lookAt(camera,target,{0,1,0},view);
-    const float nearZ=std::max(0.03f,radius*0.005f),farZ=radius*12.0f;
+    const float nearZ=std::max(0.01f,radius*0.002f);
+    const float farZ=cameraDistance+radius*4.0f;
     const float f=1.0f/verticalTan;
-    projection[0]=f/std::max(aspect,0.01f);
+    projection[0]=f/safeAspect;
     projection[5]=-f;
     projection[10]=farZ/(nearZ-farZ);
     projection[11]=-1.0f;
@@ -192,6 +200,13 @@ public:
     }
     int fpsValue() const { return fps.load(); }
     int msaaSamples() const { return (int)sampleCount; }
+    void orbit(float yawDelta,float pitchDelta,float zoomDelta) {
+        cameraYaw.fetch_add(yawDelta,std::memory_order_relaxed);
+        const float pitch=cameraPitch.load(std::memory_order_relaxed)+pitchDelta;
+        cameraPitch.store(std::clamp(pitch,-1.75f,1.75f),std::memory_order_relaxed);
+        const float zoom=cameraZoom.load(std::memory_order_relaxed)*std::exp(-zoomDelta);
+        cameraZoom.store(std::clamp(zoom,0.25f,4.0f),std::memory_order_relaxed);
+    }
 
 private:
     ANativeWindow* window=nullptr;
@@ -200,6 +215,7 @@ private:
     instance_scene::Bounds sceneBounds;
     std::atomic<bool> running{false},resizePending{false};
     std::atomic<int> fps{0};
+    std::atomic<float> cameraYaw{0.0f},cameraPitch{0.0f},cameraZoom{1.0f};
     std::thread worker;
     VkInstance instance=VK_NULL_HANDLE;
     VkSurfaceKHR surface=VK_NULL_HANDLE;
@@ -672,16 +688,16 @@ private:
     }
 
     void createPipelines() {
-        VkShaderModule vs=shaderModule("vulkan/cube.vert.spv");
+        VkShaderModule vs=shaderModule("vulkan/aether_surface.vert.spv");
         VkShaderModule fs=VK_NULL_HANDLE;
         VkShaderModule shadowVS=VK_NULL_HANDLE,shadowFS=VK_NULL_HANDLE;
         VkShaderModule skyVS=VK_NULL_HANDLE,skyFS=VK_NULL_HANDLE;
         try {
-            fs=shaderModule("vulkan/cube.frag.spv");
-            shadowVS=shaderModule("vulkan/shadow.vert.spv");
-            shadowFS=shaderModule("vulkan/shadow.frag.spv");
-            skyVS=shaderModule("vulkan/sky.vert.spv");
-            skyFS=shaderModule("vulkan/sky.frag.spv");
+            fs=shaderModule("vulkan/aether_surface.frag.spv");
+            shadowVS=shaderModule("vulkan/umbra_shadow.vert.spv");
+            shadowFS=shaderModule("vulkan/umbra_shadow.frag.spv");
+            skyVS=shaderModule("vulkan/stratus_atmosphere.vert.spv");
+            skyFS=shaderModule("vulkan/stratus_atmosphere.frag.spv");
         } catch(...) {
             if(vs) vkDestroyShaderModule(device,vs,nullptr);
             if(fs) vkDestroyShaderModule(device,fs,nullptr);
@@ -921,7 +937,10 @@ private:
         const float elapsed=std::chrono::duration<float>(std::chrono::steady_clock::now()-startTime).count();
         SkyPush skyPush{};
         makeScene((float)extent.width/(float)std::max(1u,extent.height),
-                  sceneBounds,scene,shadowPush.lightMvp,skyPush,elapsed);
+                  sceneBounds,scene,shadowPush.lightMvp,skyPush,elapsed,
+                  cameraYaw.load(std::memory_order_relaxed),
+                  cameraPitch.load(std::memory_order_relaxed),
+                  cameraZoom.load(std::memory_order_relaxed));
         void* uniformData=nullptr;
         vkcheck(vkMapMemory(device,uniformMemory,0,sizeof(scene),0,&uniformData),"map scene uniform");
         std::memcpy(uniformData,&scene,sizeof(scene));
@@ -1093,6 +1112,12 @@ Java_com_bobdoors_rendererhost_NativeVulkan_start(JNIEnv* env,jclass,jobject sur
         return env->NewStringUTF((std::string("Vulkan initialization failed\n")+e.what()).c_str());
     }
 }
+extern "C" JNIEXPORT void JNICALL
+Java_com_bobdoors_rendererhost_NativeVulkan_orbit(JNIEnv*,jclass,jfloat yawDelta,jfloat pitchDelta,jfloat zoomDelta) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if(gRenderer) gRenderer->orbit(yawDelta,pitchDelta,zoomDelta);
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_bobdoors_rendererhost_NativeVulkan_resize(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(gMutex);
