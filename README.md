@@ -72,6 +72,26 @@ The remaining effects require additional render targets, depth inputs,
 cubemap resources, and/or multi-pass frame-graph scheduling. They are not
 represented by shader stubs or described as working features.
 
+## Credits and shader-source inventory
+
+Credits for the source project inspected while developing this renderer:
+[Rustudio Android by GoyDevv](https://github.com/GoyDevv/Rustudio-Android)
+and the [original Rustudio project](https://github.com/rustudio-org/rustudio).
+No Rustudio shader source files are bundled in this repository.
+
+The uploaded Rustudio-Android 1.1.0 archive contains ten WGSL source files,
+including the viewport, clouds, environment-probe, post-processing, depth,
+and vendored egui-wgpu shaders. Some of the renderer shader headers explicitly
+describe Roblox Studio shader-pack ports. The exact paths, SHA-256 checksums,
+feature descriptions, credits, and archive-license notes are documented in
+[docs/RUSTUDIO_SHADER_INVENTORY.md](docs/RUSTUDIO_SHADER_INVENTORY.md).
+
+The archive declares GPL-3.0-or-later for Rustudio-Android; its README says the
+retained MIT notice does not make the Android fork dual-licensed. That license
+does not establish permission to redistribute third-party Roblox-derived
+shader source. We therefore credit and inventory the original files without
+copying, renaming, comment-stripping, or republishing them here.
+
 ## Supplied Roblox archives
 
 The supplied mobile client archive contains packed GLSL ES and Vulkan shader
