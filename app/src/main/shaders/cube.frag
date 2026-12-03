@@ -6,6 +6,7 @@ layout(location=1) in vec3 baseColor;
 layout(location=2) in vec3 worldPosition;
 layout(location=3) in vec4 shadowPosition;
 layout(location=4) in vec3 cameraPosition;
+layout(location=5) in vec2 materialParams;
 layout(location=0) out vec4 outColor;
 
 // Constants recovered from the supplied Roblox mobile PBR shader.
@@ -27,7 +28,6 @@ const float TEST_SHADOW_SLOPE = 0.06;
 const float TEST_SKYLIGHT_VISIBILITY = 0.94;
 const float TEST_SKYLIGHT_X = 0.82;
 const float TEST_EXPOSURE = 1.35;
-const float TEST_METALLIC = 0.0;
 
 vec2 integrateRobloxBrdfFit(float nDotV,float roughness) {
     vec4 fitted=ROBLOX_BRDF_FIT_A*roughness+ROBLOX_BRDF_FIT_B;
@@ -105,19 +105,19 @@ void main() {
     float nDotV=max(dot(n,v),ROBLOX_BRDF_MIN_NDOTV);
     float nDotH=max(dot(n,h),0.0);
     float vDotH=max(dot(v,h),0.0);
-    float roughness=clamp(ROBLOX_ROUGHNESS_BIAS
-        +TEST_SPECULAR_MAP_GREEN*ROBLOX_SPECULAR_GREEN_SCALE,0.045,1.0);
+    float roughness=clamp(materialParams.x,0.045,1.0);
+    float metallic=clamp(materialParams.y,0.0,1.0);
     float visibility=robloxShadow(shadowPosition,n,l);
 
     // Roblox's source shader uses gamma-2 linearisation for its material path.
     vec3 albedo=baseColor*baseColor;
-    vec3 f0=mix(vec3(0.04),albedo,TEST_METALLIC);
+    vec3 f0=mix(vec3(0.04),albedo,metallic);
     vec3 fresnel=fresnelSchlick(vDotH,f0);
     float distribution=distributionGGX(nDotH,roughness);
     float geometry=geometrySmith(nDotV,nDotL,roughness);
     vec3 specular=distribution*geometry*fresnel
         /max(4.0*nDotV*nDotL,0.0001);
-    vec3 diffuseWeight=(1.0-fresnel)*(1.0-TEST_METALLIC);
+    vec3 diffuseWeight=(1.0-fresnel)*(1.0-metallic);
     vec3 diffuse=diffuseWeight*albedo/PI;
 
     vec3 sunColor=vec3(1.0,0.96,0.88);
@@ -130,7 +130,7 @@ void main() {
     vec3 ambientIrradiance=ambientA+ambientB*TEST_SKYLIGHT_X;
     vec3 ambientFresnel=fresnelSchlickRoughness(nDotV,f0,roughness);
     vec3 ambientDiffuse=(1.0-ambientFresnel)
-        *(1.0-TEST_METALLIC)*albedo*ambientIrradiance;
+        *(1.0-metallic)*albedo*ambientIrradiance;
 
     // The original Roblox path samples a prefiltered environment cube. This
     // direction-aware sky approximation keeps roughness and BRDF response.
