@@ -10,7 +10,7 @@ final class NativeVulkan {
 
     private NativeVulkan() {}
 
-    static native String start(Surface surface, AssetManager assets);
+    static native String start(Surface surface, AssetManager assets, float[] instances);
     static native void resize();
     static native void stop();
     static native int getFps();
