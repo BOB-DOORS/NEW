@@ -8,7 +8,7 @@ layout(location=3) in vec4 shadowPosition;
 layout(location=4) in vec3 cameraPosition;
 layout(location=0) out vec4 outColor;
 
-// Recovered from the supplied Roblox mobile PBR fragment shader.
+// Constants recovered from the supplied Roblox mobile PBR shader.
 const float ROBLOX_ROUGHNESS_BIAS = 0.08900000154972076416015625;
 const float ROBLOX_SPECULAR_GREEN_SCALE = 0.9110000133514404296875;
 const float ROBLOX_LIGHTMAP_MULTIPLIER = 120.0;
@@ -19,16 +19,15 @@ const float ROBLOX_BRDF_MIN_NDOTV = 0.0001;
 const vec2 ROBLOX_BRDF_OUTPUT_SCALE = vec2(-1.04,1.04);
 const float PI = 3.14159265358979323846;
 
-// This demo has no Roblox material/light-grid/environment textures or CB0 buffers.
-// These are explicit scene values, not claimed Roblox runtime defaults.
+// This standalone scene does not have Roblox's runtime light-grid,
+// environment-cubemap or material-map bindings. These remain explicit inputs.
 const float TEST_SPECULAR_MAP_GREEN = 0.18;
 const float TEST_SHADOW_STRENGTH = 0.94;
 const float TEST_SHADOW_SLOPE = 0.06;
-const float TEST_SHADOW_MAP_STRENGTH = 0.90;
 const float TEST_SKYLIGHT_VISIBILITY = 0.94;
-const float TEST_LIGHTMAP_ALPHA = 0.0;
 const float TEST_SKYLIGHT_X = 0.82;
 const float TEST_EXPOSURE = 1.35;
+const float TEST_METALLIC = 0.0;
 
 vec2 integrateRobloxBrdfFit(float nDotV,float roughness) {
     vec4 fitted=ROBLOX_BRDF_FIT_A*roughness+ROBLOX_BRDF_FIT_B;
@@ -37,8 +36,36 @@ vec2 integrateRobloxBrdfFit(float nDotV,float roughness) {
     return ROBLOX_BRDF_OUTPUT_SCALE*(fit*a+fitted.y)+fitted.zw;
 }
 
-// Roblox's extracted depth/strength attenuation expression, with slope bias
-// and a small weighted PCF kernel to stabilize the standalone shadow map.
+vec3 fresnelSchlick(float cosTheta,vec3 f0) {
+    float f=pow(clamp(1.0-cosTheta,0.0,1.0),5.0);
+    return f0+(1.0-f0)*f;
+}
+
+vec3 fresnelSchlickRoughness(float cosTheta,vec3 f0,float roughness) {
+    float f=pow(clamp(1.0-cosTheta,0.0,1.0),5.0);
+    return f0+(max(vec3(1.0-roughness),f0)-f0)*f;
+}
+
+float distributionGGX(float nDotH,float roughness) {
+    float a=roughness*roughness;
+    float a2=a*a;
+    float d=nDotH*nDotH*(a2-1.0)+1.0;
+    return a2/max(PI*d*d,0.000001);
+}
+
+float geometrySchlickGGX(float nDotX,float roughness) {
+    float r=roughness+1.0;
+    float k=(r*r)*0.125;
+    return nDotX/max(nDotX*(1.0-k)+k,0.0001);
+}
+
+float geometrySmith(float nDotV,float nDotL,float roughness) {
+    return geometrySchlickGGX(nDotV,roughness)
+        *geometrySchlickGGX(nDotL,roughness);
+}
+
+// Roblox's extracted depth/strength attenuation expression, retained for the
+// standalone shadow target. A weighted 3x3 kernel reduces map-edge aliasing.
 float shadowTap(vec2 uv,float receiverDepth,float bias) {
     vec2 stored=texture(shadowMap,uv).rg;
     float strength=clamp(TEST_SHADOW_STRENGTH
@@ -56,7 +83,7 @@ float robloxShadow(vec4 clip,vec3 normal,vec3 lightDirection) {
 
     float nDotL=max(dot(normal,lightDirection),0.0);
     float bias=max(0.00018,0.00115*(1.0-nDotL));
-    vec2 texel=1.35/vec2(textureSize(shadowMap,0));
+    vec2 texel=1.25/vec2(textureSize(shadowMap,0));
     const float weights[3]=float[](1.0,2.0,1.0);
     float sum=0.0;
     for(int y=-1;y<=1;y++) {
@@ -72,38 +99,49 @@ void main() {
     vec3 n=normalize(worldNormal);
     vec3 v=normalize(cameraPosition-worldPosition);
     vec3 l=normalize(vec3(-0.46,0.84,0.29));
+    vec3 h=normalize(v+l);
+
     float nDotL=max(dot(n,l),0.0);
     float nDotV=max(dot(n,v),ROBLOX_BRDF_MIN_NDOTV);
+    float nDotH=max(dot(n,h),0.0);
+    float vDotH=max(dot(v,h),0.0);
     float roughness=clamp(ROBLOX_ROUGHNESS_BIAS
         +TEST_SPECULAR_MAP_GREEN*ROBLOX_SPECULAR_GREEN_SCALE,0.045,1.0);
     float visibility=robloxShadow(shadowPosition,n,l);
 
-    // Port of the original shader's albedo-squared + direct/ambient lighting path.
-    vec3 albedo=baseColor;
-    vec3 albedoSquared=albedo*albedo;
+    // Roblox's source shader uses gamma-2 linearisation for its material path.
+    vec3 albedo=baseColor*baseColor;
+    vec3 f0=mix(vec3(0.04),albedo,TEST_METALLIC);
+    vec3 fresnel=fresnelSchlick(vDotH,f0);
+    float distribution=distributionGGX(nDotH,roughness);
+    float geometry=geometrySmith(nDotV,nDotL,roughness);
+    vec3 specular=distribution*geometry*fresnel
+        /max(4.0*nDotV*nDotL,0.0001);
+    vec3 diffuseWeight=(1.0-fresnel)*(1.0-TEST_METALLIC);
+    vec3 diffuse=diffuseWeight*albedo/PI;
+
     vec3 sunColor=vec3(1.0,0.96,0.88);
-    vec3 directLight=sunColor*(0.92*nDotL);
+    vec3 direct=(diffuse+specular)*sunColor*(2.4*nDotL*visibility);
+
+    // Low-frequency ambient is the scene's approximation of Roblox's
+    // Ambient + OutdoorAmbient x sky visibility term.
     vec3 ambientA=vec3(0.105,0.125,0.155);
     vec3 ambientB=vec3(0.17,0.20,0.25);
-    vec3 lightMap=vec3(0.0);
-    vec3 skylightAmbient=ambientA+ambientB*TEST_SKYLIGHT_X;
-    vec3 ambient=min(lightMap*(TEST_LIGHTMAP_ALPHA*ROBLOX_LIGHTMAP_MULTIPLIER)
-        +skylightAmbient,vec3(0.72));
-    vec3 diffuse=(directLight*visibility+ambient)*albedoSquared;
+    vec3 ambientIrradiance=ambientA+ambientB*TEST_SKYLIGHT_X;
+    vec3 ambientFresnel=fresnelSchlickRoughness(nDotV,f0,roughness);
+    vec3 ambientDiffuse=(1.0-ambientFresnel)
+        *(1.0-TEST_METALLIC)*albedo*ambientIrradiance;
 
-    // The original samples a prefiltered environment cube. This sky-gradient
-    // approximation preserves its roughness/BRDF response without inventing a cubemap.
+    // The original Roblox path samples a prefiltered environment cube. This
+    // direction-aware sky approximation keeps roughness and BRDF response.
     vec3 reflected=reflect(-v,n);
     float skyLerp=clamp(reflected.y*0.5+0.5,0.0,1.0);
     vec3 environment=mix(vec3(0.20,0.31,0.48),
                          vec3(0.43,0.57,0.73),skyLerp);
     vec2 brdf=integrateRobloxBrdfFit(nDotV,roughness);
-    vec3 envSpecular=environment*max(vec3(0.04)*brdf.x+brdf.y,vec3(0.0));
-    vec3 materialSpecular=vec3(0.16,0.18,0.22)
-        *mix(vec3(0.1),albedoSquared,vec3(0.24))
-        *(0.42*visibility);
-    vec3 shaded=diffuse+envSpecular+materialSpecular;
+    vec3 envSpecular=environment*max(f0*brdf.x+brdf.y,vec3(0.0));
+    vec3 shaded=direct+ambientDiffuse+envSpecular*0.72;
 
-    // The source shader uses sqrt(clamp(linearColor * exposure, 0, 1)).
+    // The source shader's display conversion is sqrt(clamp(linear * exposure)).
     outColor=vec4(sqrt(clamp(shaded*TEST_EXPOSURE,0.0,1.0)),1.0);
 }
