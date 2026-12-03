@@ -3,6 +3,8 @@ package com.bobdoors.rendererhost;
 import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -13,6 +15,16 @@ import android.widget.TextView;
 
 public final class MainActivity extends Activity implements SurfaceHolder.Callback {
     private TextView status;
+    private TextView fpsOverlay;
+    private final Handler fpsHandler = new Handler(Looper.getMainLooper());
+    private final Runnable fpsUpdate = new Runnable() {
+        @Override public void run() {
+            if (surfaceReady && fpsOverlay != null) {
+                fpsOverlay.setText("FPS: " + NativeVulkan.getFps() + "  ·  2× MSAA");
+                fpsHandler.postDelayed(this, 500);
+            }
+        }
+    };
     private SurfaceHolder currentHolder;
     private boolean surfaceReady;
 
@@ -49,6 +61,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 Gravity.TOP | Gravity.START);
         statusParams.setMargins(dp(10), dp(10), dp(10), dp(10));
         root.addView(status, statusParams);
+
+        fpsOverlay = new TextView(this);
+        fpsOverlay.setText("FPS: --  ·  2× MSAA");
+        fpsOverlay.setTextColor(Color.WHITE);
+        fpsOverlay.setTextSize(13);
+        fpsOverlay.setPadding(dp(12), dp(9), dp(12), dp(9));
+        fpsOverlay.setBackgroundColor(0x990A0D14);
+        FrameLayout.LayoutParams fpsParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        fpsParams.setMargins(dp(10), dp(10), dp(10), dp(10));
+        root.addView(fpsOverlay, fpsParams);
         setContentView(root);
     }
 
@@ -68,12 +93,14 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     public void surfaceDestroyed(SurfaceHolder holder) {
         surfaceReady = false;
         currentHolder = null;
+        fpsHandler.removeCallbacks(fpsUpdate);
         NativeVulkan.stop();
         status.setText("Vulkan renderer stopped");
     }
 
     @Override
     protected void onPause() {
+        fpsHandler.removeCallbacks(fpsUpdate);
         NativeVulkan.stop();
         super.onPause();
     }
@@ -90,6 +117,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     @Override
     protected void onDestroy() {
+        fpsHandler.removeCallbacks(fpsUpdate);
         NativeVulkan.stop();
         super.onDestroy();
     }
@@ -99,6 +127,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Surface surface = currentHolder.getSurface();
         if (surface == null || !surface.isValid()) return;
         status.setText(NativeVulkan.start(surface, getAssets()));
+        fpsHandler.removeCallbacks(fpsUpdate);
+        fpsHandler.post(fpsUpdate);
     }
 
     private int dp(float value) {
