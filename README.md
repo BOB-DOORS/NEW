@@ -1,67 +1,57 @@
-# Vulkan Renderer Host — Gray Cube + Shadow Test
+# Vulkan Roblox-style PBR renderer
 
-An independent Vulkan-only Android ARM64 renderer. This test scene draws a
-uniform gray cube above a baseplate, with a live shadow map, 2× MSAA, and an
-on-screen FPS counter. The viewport uses the actual swapchain width/height,
-not a hard-coded aspect ratio.
+An independent Vulkan-only Android ARM64 scene renderer. The demo draws a gray
+plastic-style cube over a baseplate, with a sky backdrop, directional lighting,
+a filtered shadow map, hardware MSAA when the selected formats support it, and
+a live FPS / active-refresh overlay.
 
 ## Build
 
-GitHub Actions compiles the main PBR shaders and shadow depth shaders to SPIR-V,
-then builds the ARM64 APK with the Android NDK and CMake.
+GitHub Actions compiles the Vulkan shaders to SPIR-V and builds the ARM64 APK
+with the Android NDK and CMake.
 
-## Roblox shader-pack investigation
+## Roblox mobile shader-pack work
 
-The supplied mobile APK contains:
-- `assets/shaders/shaders_glsles3.pack`: 25 top-level pack entries and 1,144
-  embedded GLSL ES shader-source markers in the scanned file.
-- `assets/shaders/shaders_vulkan_mobile.pack`: 26 top-level pack entries and
-  1,766 SPIR-V module signatures in the scanned file.
+The supplied mobile APK includes GLSL ES and Vulkan shader packs. The extracted
+PBR fragment shader uses a two-channel shadow texture and the following
+visibility equation:
 
-These are broad engine shader collections, not one set of shaders that can be
-attached to the cube. They contain post-processing, selection, profiler,
-voxel/terrain, compute, UI, and material/shadow programs with different
-descriptor layouts and engine runtime inputs.
+`(1 - step(storedDepth, receiverDepth) * clamp(CB0[29].z + CB0[29].w * abs(receiverDepth - 0.5), 0, 1) * storedStrength) * skylightVisibility`
 
-The PBR shader path exposes these numeric coefficients:
-- Specular roughness mapping: `0.089000001549720764 + green * 0.91100001335144043`
-- LightMap contribution multiplier: `120.0`
-- BRDF fit A: `(-1.0, -0.0275, -0.572, 0.022)`
-- BRDF fit B: `(1.0, 0.0425, 1.04, -0.04)`
-- BRDF fit exponent: `-9.28`
-- BRDF fit lower N·V: `0.0001`
-- BRDF fit output scale: `(-1.04, 1.04)`
-- Environment roughness LOD factor: `5.0`
+The current Vulkan fragment shader ports that comparison and attenuation
+shape, including the extracted albedo-squared lighting structure, exposure
+mapping, roughness mapping and BRDF-fit coefficients. The demo adds slope bias
+and weighted 3×3 PCF to stabilize its generated shadow map.
 
-The extracted PBR fragment samples a two-channel shadow texture (stored depth
-and strength), computes `step(storedDepth, projectedDepth)`, scales it with
-`clamp(CB0[29].z + CB0[29].w * abs(projectedDepth - 0.5), 0, 1)`, and multiplies
-by the skylight visibility channel. The current shader ports that attenuation
-equation and keeps a 3×3 PCF filter, but uses documented test values for the
-runtime CB0 terms and neutral skylight visibility because the original runtime
-constant buffer and light-grid texture are not supplied.
+The extracted material shader expects runtime constant buffers, diffuse and
+specular textures, a light map, a skylight grid, and a prefiltered environment
+cube. This sample scene does not have those Roblox runtime resources, so
+lighting, skylight, environment reflection, and the CB0 terms are documented
+test inputs rather than claimed Roblox defaults.
 
-## Rendering changes
+The APK's packs also contain EVSM blur/copy/remap/clear programs. Their full
+engine render graph and runtime resource setup are not reproduced in this demo.
 
-- Single gray 2×2×2 cube and a 12×12 baseplate.
-- 1024×1024 depth-backed shadow target; shadow updates every frame.
-- 3×3 PCF depth/strength comparison to render a visible floor shadow.
-- Vulkan 2× MSAA color/depth render targets when the selected formats support it; otherwise a correct single-sample swapchain render pass is used.
-- Projection uses the real swapchain aspect ratio; no fixed 16:9 viewport.
-- Native render-loop FPS displayed on screen.
-- The app does not require MSAA support. The FPS overlay reports the selected sample count.
+## Rendering
+
+- Gray 2×2×2 cube and 11×11 baseplate.
+- Blue sky backdrop and higher three-quarter camera angle.
+- 1536×1536 shadow target with depth/strength output, slope bias, and weighted
+  3×3 PCF filtering.
+- Hardware 2× MSAA when available; 4× is accepted if 2× is not exposed;
+  otherwise a valid 1× render pass is used.
+- Surface-format selection checks the actual Vulkan format sample masks plus
+  the device's color/depth sample limits instead of rejecting the GPU at device
+  selection.
+- FIFO presentation follows the Android display refresh. The Activity requests
+  the currently active display refresh rate and the overlay reports the FPS,
+  selected MSAA count, and active Hz. There is no hard-coded 60 FPS limiter.
+- Projection follows the live swapchain aspect ratio.
 
 ## Scope
 
-The renderer implements the shader stages required by this cube scene:
-surface PBR, shadow depth, shadow comparison/filter, and MSAA resolve. It does
-not port every original Roblox shader program or variant. The remaining pack
-entries depend on engine subsystems such as 3D light grids, voxel/terrain
-buffers, environment cubemaps, UI descriptor sets, post-processing targets,
-and original constant buffers.
-
-This is not the official Roblox renderer. It does not initialize
-`libroblox.so`; key lighting and the analytic environment approximation are
-standalone. Runtime material constants, original EVSM preprocessing and blur
-kernels, actual light-grid textures, and the full native render graph remain
-outside this prototype.
+This is not the official Roblox renderer and does not load or call
+`libroblox.so`. It is a Vulkan implementation of selected shader math and
+one small scene. Roblox's complete EVSM preprocessing/filtering, original
+runtime constant buffers, actual light-grid textures, environment cubemap,
+material textures, and engine render graph are still outside this prototype.
