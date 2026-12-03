@@ -37,7 +37,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
         status = new TextView(this);
-        status.setText("Vulkan-only renderer\nWaiting for Android surface…");
+        status.setText("Vulkan-only renderer · Gray cube · 16:9\nWaiting for Android surface…");
         status.setTextColor(Color.WHITE);
         status.setTextSize(13);
         status.setGravity(Gravity.START);
