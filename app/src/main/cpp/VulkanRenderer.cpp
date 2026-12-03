@@ -36,6 +36,8 @@ void vkcheck(VkResult r, const char* name) {
 using instance_scene::Vertex;
 struct Push { uint32_t modelIndex; };
 struct ShadowPush { float lightMvp[16]; };
+struct SkyPush { float cameraRight[4],cameraUp[4],cameraForward[4],lens[4],sunDirection[4]; };
+static_assert(sizeof(SkyPush)==80);
 struct SceneUniform {
     float viewProjection[16];
     float cubeModel[16];
@@ -75,7 +77,7 @@ void lookAt(const std::array<float,3>& eye,const std::array<float,3>& center,
     std::memcpy(m,values,sizeof(values));
 }
 void makeScene(float aspect,const instance_scene::Bounds& bounds,
-               SceneUniform& scene,float* lightMvp) {
+               SceneUniform& scene,float* lightMvp,SkyPush& sky,float time) {
     const float radius=std::max(bounds.radius,1.0f);
     const auto& center=bounds.center;
     const float model[16]={
@@ -96,10 +98,26 @@ void makeScene(float aspect,const instance_scene::Bounds& bounds,
         center[2]+direction[2]*cameraDistance
     };
     const std::array<float,3> target=center;
+    const auto forward=normalize3({target[0]-camera[0],target[1]-camera[1],target[2]-camera[2]});
+    const auto right=normalize3(cross3(forward,{0.0f,1.0f,0.0f}));
+    const auto up=normalize3(cross3(right,forward));
+    std::copy(right.begin(),right.end(),sky.cameraRight);
+    std::copy(up.begin(),up.end(),sky.cameraUp);
+    std::copy(forward.begin(),forward.end(),sky.cameraForward);
+    sky.lens[0]=verticalTan;
+    sky.lens[1]=std::max(aspect,0.01f);
+    sky.lens[2]=time;
+    sky.lens[3]=0.56f;
+    const auto sun=normalize3({-0.46f,0.84f,0.29f});
+    std::copy(sun.begin(),sun.end(),sky.sunDirection);
+    sky.cameraRight[3]=sky.cameraUp[3]=sky.cameraForward[3]=0.0f;
+    sky.lens[3]=0.56f;
+    sky.sunDirection[3]=0.0f;
+
     float view[16],projection[16]{};
     lookAt(camera,target,{0,1,0},view);
     const float nearZ=std::max(0.03f,radius*0.005f),farZ=radius*12.0f;
-    const float f=1.0f/std::tan(22.5f*0.01745329252f);
+    const float f=1.0f/verticalTan;
     projection[0]=f/std::max(aspect,0.01f);
     projection[5]=-f;
     projection[10]=farZ/(nearZ-farZ);
@@ -111,11 +129,10 @@ void makeScene(float aspect,const instance_scene::Bounds& bounds,
     scene.cameraPosition[2]=camera[2];
     scene.cameraPosition[3]=1.0f;
 
-    const auto light=normalize3({-0.46f,0.84f,0.29f});
     const std::array<float,3> lightEye={
-        center[0]+light[0]*radius*3.0f,
-        center[1]+light[1]*radius*3.0f,
-        center[2]+light[2]*radius*3.0f
+        center[0]+sun[0]*radius*3.0f,
+        center[1]+sun[1]*radius*3.0f,
+        center[2]+sun[2]*radius*3.0f
     };
     float lightView[16],lightProjection[16]{};
     lookAt(lightEye,target,{0,1,0},lightView);
@@ -470,7 +487,8 @@ private:
     }
 
     void createShadowTargets() {
-        const VkFormat candidates[]={VK_FORMAT_R16G16B16A16_SFLOAT,
+        const VkFormat candidates[]={VK_FORMAT_R32G32_SFLOAT,
+                                     VK_FORMAT_R16G16B16A16_SFLOAT,
                                      VK_FORMAT_R32G32B32A32_SFLOAT,
                                      VK_FORMAT_R8G8B8A8_UNORM};
         bool colorFound=false;
@@ -754,6 +772,10 @@ private:
                 "shadow graphics pipeline");
 
         VkPipelineLayoutCreateInfo skyLayout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        VkPushConstantRange skyRange{};
+        skyRange.stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
+        skyRange.offset=0; skyRange.size=sizeof(SkyPush);
+        skyLayout.pushConstantRangeCount=1; skyLayout.pPushConstantRanges=&skyRange;
         vkcheck(vkCreatePipelineLayout(device,&skyLayout,nullptr,&skyPipelineLayout),"sky pipeline layout");
         VkPipelineVertexInputStateCreateInfo skyVI{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         VkPipelineDepthStencilStateCreateInfo skyDS{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
@@ -896,8 +918,10 @@ private:
 
         SceneUniform scene{};
         ShadowPush shadowPush{};
+        const float elapsed=std::chrono::duration<float>(std::chrono::steady_clock::now()-startTime).count();
+        SkyPush skyPush{};
         makeScene((float)extent.width/(float)std::max(1u,extent.height),
-                  sceneBounds,scene,shadowPush.lightMvp);
+                  sceneBounds,scene,shadowPush.lightMvp,skyPush,elapsed);
         void* uniformData=nullptr;
         vkcheck(vkMapMemory(device,uniformMemory,0,sizeof(scene),0,&uniformData),"map scene uniform");
         std::memcpy(uniformData,&scene,sizeof(scene));
@@ -905,7 +929,7 @@ private:
 
         VkClearValue shadowClear[2]{};
         shadowClear[0].color.float32[0]=1.f;
-        shadowClear[0].color.float32[1]=0.f;
+        shadowClear[0].color.float32[1]=1.f;
         shadowClear[0].color.float32[2]=0.f;
         shadowClear[0].color.float32[3]=1.f;
         shadowClear[1].depthStencil={1.f,0};
@@ -938,6 +962,8 @@ private:
         vkCmdSetViewport(commandBuffer,0,1,&viewport);
         vkCmdSetScissor(commandBuffer,0,1,&scissor);
         vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,skyPipeline);
+        vkCmdPushConstants(commandBuffer,skyPipelineLayout,VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0,sizeof(skyPush),&skyPush);
         vkCmdDraw(commandBuffer,3,1,0,0);
         vkCmdBindPipeline(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
         vkCmdBindDescriptorSets(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelineLayout,
