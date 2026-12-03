@@ -25,7 +25,19 @@ property semantics are not imported.
 ## Rendering
 
 The renderer uses Vulkan 1.0-compatible graphics pipelines with independently
-written GLSL:
+written GLSL. The project-owned modules have clean names and no source comments:
+
+- `aether_surface.vert` / `aether_surface.frag`: material and PBR shading.
+- `umbra_shadow.vert` / `umbra_shadow.frag`: directional variance shadows.
+- `stratus_atmosphere.vert` / `stratus_atmosphere.frag`: sky, sun, and clouds.
+
+Camera interaction is enabled on Android: drag with one finger to orbit and
+pinch with two fingers to zoom. The camera and sky use the same camera basis,
+vertical field of view, and current Vulkan swapchain aspect ratio. The
+projection scales pixels equally in both axes and recomputes its clip range
+when zoom changes.
+
+Rendering effects:
 
 - Cook-Torrance direct lighting using GGX distribution, Smith geometry, and
   Schlick Fresnel, with per-instance roughness and metallic inputs.
@@ -42,7 +54,8 @@ written GLSL:
 - Analytic sky reflections for rough and metallic materials, plus an ACES-style
   filmic display curve.
 - Hardware MSAA when supported by the selected color and depth formats.
-- Android FIFO presentation and a live FPS / display-refresh overlay.
+- Android FIFO presentation, a live FPS / display-refresh overlay, and native
+  touch-controlled orbit / pinch zoom.
 
 The lighting is an independently implemented Roblox-inspired approximation.
 It is not identical to Roblox's renderer and does not claim to reproduce its
