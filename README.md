@@ -61,7 +61,7 @@ independently where practical:
 |---|---|
 | Direct material lighting | GGX / Smith / Schlick PBR |
 | Directional shadows | Single-map VSM with weighted 3×3 filtering |
-| Sky and sun | Aspect-correct world-space atmosphere and sun disc |
+| Sky and sun | Aspect-correct world-space atmosphere, sun disc, and lightweight shafts |
 | Clouds | Animated procedural 2D noise layer |
 | Environment reflections | Analytic sky reflection; no cubemap probe yet |
 | Tone mapping | ACES-style curve in the material and sky shaders |
