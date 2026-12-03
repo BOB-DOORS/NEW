@@ -5,6 +5,7 @@
 #include <android/native_window_jni.h>
 #include <android/log.h>
 #include <vulkan/vulkan.h>
+#include "InstanceScene.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -31,7 +32,7 @@ void vkcheck(VkResult r, const char* name) {
     if (r != VK_SUCCESS) throw std::runtime_error(std::string(name) + " failed: " + std::to_string((int)r));
 }
 
-struct Vertex { float p[3], n[3], c[3]; };
+using instance_scene::Vertex;
 struct Push { uint32_t modelIndex; };
 struct ShadowPush { float lightMvp[16]; };
 struct SceneUniform {
@@ -72,77 +73,57 @@ void lookAt(const std::array<float,3>& eye,const std::array<float,3>& center,
     };
     std::memcpy(m,values,sizeof(values));
 }
-void makeScene(float time,float aspect,SceneUniform& scene,float* cubeLightMvp) {
-    const float cy=std::cos(time*.22f), sy=std::sin(time*.22f);
+void makeScene(float aspect,const instance_scene::Bounds& bounds,
+               SceneUniform& scene,float* lightMvp) {
+    const float radius=std::max(bounds.radius,1.0f);
+    const auto& center=bounds.center;
     const float model[16]={
-        cy,0,-sy,0,
+        1,0,0,0,
         0,1,0,0,
-        sy,0,cy,0,
-        0,1.025f,0,1
+        0,0,1,0,
+        0,0,0,1
     };
     std::memcpy(scene.cubeModel,model,sizeof(model));
-    const std::array<float,3> camera={4.1f,5.0f,7.0f};
-    const std::array<float,3> target={0.0f,0.86f,0.0f};
+    const std::array<float,3> camera={
+        center[0]+radius*2.65f,
+        center[1]+radius*2.10f,
+        center[2]+radius*3.30f
+    };
+    const std::array<float,3> target=center;
     float view[16],projection[16]{};
     lookAt(camera,target,{0,1,0},view);
-    const float nearZ=.1f,farZ=80.f;
-    const float f=1.f/std::tan(22.5f*.01745329252f);
-    projection[0]=f/std::max(aspect,.01f);
+    const float nearZ=std::max(0.03f,radius*0.005f),farZ=radius*12.0f;
+    const float f=1.0f/std::tan(22.5f*0.01745329252f);
+    projection[0]=f/std::max(aspect,0.01f);
     projection[5]=-f;
     projection[10]=farZ/(nearZ-farZ);
-    projection[11]=-1.f;
+    projection[11]=-1.0f;
     projection[14]=(farZ*nearZ)/(nearZ-farZ);
     mul(projection,view,scene.viewProjection);
     scene.cameraPosition[0]=camera[0];
     scene.cameraPosition[1]=camera[1];
     scene.cameraPosition[2]=camera[2];
-    scene.cameraPosition[3]=1.f;
+    scene.cameraPosition[3]=1.0f;
 
-    const auto light=normalize3({-.46f,.84f,.29f});
-    const std::array<float,3> lightTarget={0.0f,.62f,0.0f};
+    const auto light=normalize3({-0.46f,0.84f,0.29f});
     const std::array<float,3> lightEye={
-        lightTarget[0]+light[0]*9.0f,
-        lightTarget[1]+light[1]*9.0f,
-        lightTarget[2]+light[2]*9.0f
+        center[0]+light[0]*radius*3.0f,
+        center[1]+light[1]*radius*3.0f,
+        center[2]+light[2]*radius*3.0f
     };
     float lightView[16],lightProjection[16]{};
-    lookAt(lightEye,lightTarget,{0,1,0},lightView);
-    constexpr float extent=5.8f,lightNear=.1f,lightFar=20.f;
-    lightProjection[0]=1.f/extent;
-    lightProjection[5]=-1.f/extent;
-    lightProjection[10]=1.f/(lightNear-lightFar);
+    lookAt(lightEye,target,{0,1,0},lightView);
+    const float extent=radius*1.5f,lightNear=std::max(0.03f,radius*0.005f);
+    const float lightFar=radius*6.0f;
+    lightProjection[0]=1.0f/extent;
+    lightProjection[5]=-1.0f/extent;
+    lightProjection[10]=1.0f/(lightNear-lightFar);
     lightProjection[14]=lightNear/(lightNear-lightFar);
-    lightProjection[15]=1.f;
+    lightProjection[15]=1.0f;
     mul(lightProjection,lightView,scene.lightViewProjection);
-    mul(scene.lightViewProjection,scene.cubeModel,cubeLightMvp);
+    std::memcpy(lightMvp,scene.lightViewProjection,sizeof(scene.lightViewProjection));
 }
 
-std::vector<Vertex> cube() {
-    std::vector<Vertex> out;
-    out.reserve(42);
-    auto face=[&](std::array<float,3> a,std::array<float,3> b,
-                  std::array<float,3> c,std::array<float,3> d,
-                  std::array<float,3> n,std::array<float,3> color) {
-        const std::array<std::array<float,3>,6> pts={a,b,c,a,c,d};
-        for(const auto& p:pts) {
-            Vertex v{};
-            std::copy(p.begin(),p.end(),v.p);
-            std::copy(n.begin(),n.end(),v.n);
-            std::copy(color.begin(),color.end(),v.c);
-            out.push_back(v);
-        }
-    };
-    const std::array<float,3> gray={.56f,.56f,.57f};
-    face({-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1},{0,0,1},gray);
-    face({1,-1,-1},{-1,-1,-1},{-1,1,-1},{1,1,-1},{0,0,-1},gray);
-    face({1,-1,1},{1,-1,-1},{1,1,-1},{1,1,1},{1,0,0},gray);
-    face({-1,-1,-1},{-1,-1,1},{-1,1,1},{-1,1,-1},{-1,0,0},gray);
-    face({-1,1,1},{1,1,1},{1,1,-1},{-1,1,-1},{0,1,0},gray);
-    face({-1,-1,-1},{1,-1,-1},{1,-1,1},{-1,-1,1},{0,-1,0},gray);
-    const std::array<float,3> floorColor={.42f,.44f,.47f};
-    face({-5.5f,0,-5.5f},{-5.5f,0,5.5f},{5.5f,0,5.5f},{5.5f,0,-5.5f},{0,1,0},floorColor);
-    return out;
-}
 std::vector<uint32_t> shader(AAssetManager* manager, const char* file) {
     AAsset* asset=AAssetManager_open(manager,file,AASSET_MODE_BUFFER);
     if (!asset) throw std::runtime_error(std::string("Missing shader: ")+file);
@@ -157,7 +138,7 @@ std::vector<uint32_t> shader(AAssetManager* manager, const char* file) {
 
 class Renderer {
 public:
-    Renderer(ANativeWindow* w,AAssetManager* a):window(w),assets(a){}
+    Renderer(ANativeWindow* w,AAssetManager* a,std::vector<float> data):window(w),assets(a),instanceData(std::move(data)){}
     ~Renderer(){ stop(); cleanup(); if(window) ANativeWindow_release(window); }
 
     std::string init() {
@@ -192,6 +173,8 @@ public:
 private:
     ANativeWindow* window=nullptr;
     AAssetManager* assets=nullptr;
+    std::vector<float> instanceData;
+    instance_scene::Bounds sceneBounds;
     std::atomic<bool> running{false},resizePending{false};
     std::atomic<int> fps{0};
     std::thread worker;
@@ -243,7 +226,7 @@ private:
     VkCommandBuffer commandBuffer=VK_NULL_HANDLE;
     VkBuffer vertexBuffer=VK_NULL_HANDLE;
     VkDeviceMemory vertexMemory=VK_NULL_HANDLE;
-    uint32_t vertexCount=0,cubeVertexCount=36,planeFirstVertex=36,planeVertexCount=6;
+    uint32_t vertexCount=0;
     VkSemaphore acquired=VK_NULL_HANDLE,rendered=VK_NULL_HANDLE;
     VkFence fence=VK_NULL_HANDLE;
     std::chrono::steady_clock::time_point startTime=std::chrono::steady_clock::now();
@@ -685,14 +668,15 @@ private:
             throw;
         }
         VkVertexInputBindingDescription binding{0,sizeof(Vertex),VK_VERTEX_INPUT_RATE_VERTEX};
-        VkVertexInputAttributeDescription attrs[3]={
+        VkVertexInputAttributeDescription attrs[4]={
             {0,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,p)},
             {1,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,n)},
-            {2,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,c)}
+            {2,0,VK_FORMAT_R32G32B32_SFLOAT,offsetof(Vertex,c)},
+            {3,0,VK_FORMAT_R32G32_SFLOAT,offsetof(Vertex,material)}
         };
         VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         vi.vertexBindingDescriptionCount=1; vi.pVertexBindingDescriptions=&binding;
-        vi.vertexAttributeDescriptionCount=3; vi.pVertexAttributeDescriptions=attrs;
+        vi.vertexAttributeDescriptionCount=4; vi.pVertexAttributeDescriptions=attrs;
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
         ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
@@ -870,26 +854,26 @@ private:
     }
 
     void makeVertexBuffer() {
-        auto vertices=cube();
-        vertexCount=(uint32_t)vertices.size();
-        cubeVertexCount=36; planeFirstVertex=36; planeVertexCount=6;
+        auto vertices=instance_scene::build(instanceData.data(),instanceData.size(),sceneBounds);
+        if(vertices.size()>UINT32_MAX) throw std::runtime_error("Instance vertex count exceeds Vulkan draw limits");
+        vertexCount=static_cast<uint32_t>(vertices.size());
+        const VkDeviceSize bytes=vertices.size()*sizeof(Vertex);
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        bi.size=vertices.size()*sizeof(Vertex); bi.usage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        bi.size=bytes; bi.usage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
         bi.sharingMode=VK_SHARING_MODE_EXCLUSIVE;
-        vkcheck(vkCreateBuffer(device,&bi,nullptr,&vertexBuffer),"vertex buffer");
+        vkcheck(vkCreateBuffer(device,&bi,nullptr,&vertexBuffer),"instance vertex buffer");
         VkMemoryRequirements req{}; vkGetBufferMemoryRequirements(device,vertexBuffer,&req);
         VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
         ai.allocationSize=req.size;
         ai.memoryTypeIndex=memoryType(req.memoryTypeBits,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        vkcheck(vkAllocateMemory(device,&ai,nullptr,&vertexMemory),"vertex memory");
-        vkcheck(vkBindBufferMemory(device,vertexBuffer,vertexMemory,0),"bind vertex memory");
+        vkcheck(vkAllocateMemory(device,&ai,nullptr,&vertexMemory),"instance vertex memory");
+        vkcheck(vkBindBufferMemory(device,vertexBuffer,vertexMemory,0),"bind instance vertex buffer");
         void* data=nullptr;
-        vkcheck(vkMapMemory(device,vertexMemory,0,bi.size,0,&data),"map vertex memory");
-        std::memcpy(data,vertices.data(),(size_t)bi.size);
+        vkcheck(vkMapMemory(device,vertexMemory,0,bytes,0,&data),"map instance vertex memory");
+        std::memcpy(data,vertices.data(),static_cast<size_t>(bytes));
         vkUnmapMemory(device,vertexMemory);
     }
-
 
     void makeSync() {
         VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
@@ -904,12 +888,10 @@ private:
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         vkcheck(vkBeginCommandBuffer(commandBuffer,&bi),"begin command buffer");
 
-        const float time=std::chrono::duration<float>(
-            std::chrono::steady_clock::now()-startTime).count();
         SceneUniform scene{};
         ShadowPush shadowPush{};
-        makeScene(time,(float)extent.width/(float)std::max(1u,extent.height),
-                  scene,shadowPush.lightMvp);
+        makeScene((float)extent.width/(float)std::max(1u,extent.height),
+                  sceneBounds,scene,shadowPush.lightMvp);
         void* uniformData=nullptr;
         vkcheck(vkMapMemory(device,uniformMemory,0,sizeof(scene),0,&uniformData),"map scene uniform");
         std::memcpy(uniformData,&scene,sizeof(scene));
@@ -935,7 +917,7 @@ private:
         vkCmdBindVertexBuffers(commandBuffer,0,1,&vertexBuffer,&vertexOffset);
         vkCmdPushConstants(commandBuffer,shadowPipelineLayout,VK_SHADER_STAGE_VERTEX_BIT,
                            0,sizeof(shadowPush),&shadowPush);
-        vkCmdDraw(commandBuffer,cubeVertexCount,1,0,0);
+        vkCmdDraw(commandBuffer,vertexCount,1,0,0);
         vkCmdEndRenderPass(commandBuffer);
 
         VkClearValue clear[3]{};
@@ -955,14 +937,10 @@ private:
         vkCmdBindDescriptorSets(commandBuffer,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelineLayout,
                                 0,1,&descriptorSet,0,nullptr);
         vkCmdBindVertexBuffers(commandBuffer,0,1,&vertexBuffer,&vertexOffset);
-        Push object{0};
+        Push object{1};
         vkCmdPushConstants(commandBuffer,pipelineLayout,VK_SHADER_STAGE_VERTEX_BIT,
                            0,sizeof(object),&object);
-        vkCmdDraw(commandBuffer,cubeVertexCount,1,0,0);
-        object.modelIndex=1;
-        vkCmdPushConstants(commandBuffer,pipelineLayout,VK_SHADER_STAGE_VERTEX_BIT,
-                           0,sizeof(object),&object);
-        vkCmdDraw(commandBuffer,planeVertexCount,1,planeFirstVertex,0);
+        vkCmdDraw(commandBuffer,vertexCount,1,0,0);
         vkCmdEndRenderPass(commandBuffer);
         vkcheck(vkEndCommandBuffer(commandBuffer),"end command buffer");
     }
@@ -1052,15 +1030,27 @@ std::unique_ptr<Renderer> gRenderer;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_bobdoors_rendererhost_NativeVulkan_start(JNIEnv* env,jclass,jobject surface,jobject assets) {
+Java_com_bobdoors_rendererhost_NativeVulkan_start(JNIEnv* env,jclass,jobject surface,jobject assets,jfloatArray packed) {
     std::lock_guard<std::mutex> lock(gMutex);
     if(gRenderer){gRenderer->stop();gRenderer.reset();}
     ANativeWindow* window=ANativeWindow_fromSurface(env,surface);
     if(!window) return env->NewStringUTF("Could not obtain ANativeWindow");
     AAssetManager* manager=AAssetManager_fromJava(env,assets);
     if(!manager){ANativeWindow_release(window);return env->NewStringUTF("Could not obtain AssetManager");}
+    if(!packed){ANativeWindow_release(window);return env->NewStringUTF("Missing instance-scene data");}
+    const jsize count=env->GetArrayLength(packed);
+    if(count<=0||count%static_cast<jsize>(instance_scene::kStride)!=0) {
+        ANativeWindow_release(window);
+        return env->NewStringUTF("Invalid instance-scene record array");
+    }
+    std::vector<float> instanceData(static_cast<size_t>(count));
+    env->GetFloatArrayRegion(packed,0,count,instanceData.data());
+    if(env->ExceptionCheck()) {
+        ANativeWindow_release(window);
+        return nullptr;
+    }
     try {
-        gRenderer=std::make_unique<Renderer>(window,manager);
+        gRenderer=std::make_unique<Renderer>(window,manager,std::move(instanceData));
         std::string status=gRenderer->init();
         gRenderer->start();
         LOGI("%s",status.c_str());
