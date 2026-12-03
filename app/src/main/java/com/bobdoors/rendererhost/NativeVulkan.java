@@ -1,0 +1,16 @@
+package com.bobdoors.rendererhost;
+
+import android.content.res.AssetManager;
+import android.view.Surface;
+
+final class NativeVulkan {
+    static {
+        System.loadLibrary("vulkanrenderer");
+    }
+
+    private NativeVulkan() {}
+
+    static native String start(Surface surface, AssetManager assets);
+    static native void resize();
+    static native void stop();
+}
