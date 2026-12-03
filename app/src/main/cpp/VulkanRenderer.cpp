@@ -202,8 +202,9 @@ public:
     int msaaSamples() const { return (int)sampleCount; }
     void orbit(float yawDelta,float pitchDelta,float zoomDelta) {
         cameraYaw.fetch_add(yawDelta,std::memory_order_relaxed);
+        const float basePitch=std::atan2(0.43f,std::sqrt(0.55f*0.55f+0.68f*0.68f));
         const float pitch=cameraPitch.load(std::memory_order_relaxed)+pitchDelta;
-        cameraPitch.store(std::clamp(pitch,-1.75f,1.75f),std::memory_order_relaxed);
+        cameraPitch.store(std::clamp(pitch,-1.40f-basePitch,1.40f-basePitch),std::memory_order_relaxed);
         const float zoom=cameraZoom.load(std::memory_order_relaxed)*std::exp(-zoomDelta);
         cameraZoom.store(std::clamp(zoom,0.25f,4.0f),std::memory_order_relaxed);
     }
