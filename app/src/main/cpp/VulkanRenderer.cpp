@@ -169,9 +169,10 @@ public:
         makeCommandPool();
         makeVertexBuffer();
         makeSync();
-        return "VULKAN ACTIVE · 2x MSAA\n"+deviceName+"\nAPI "+std::to_string(VK_VERSION_MAJOR(apiVersion))+"."
+        const std::string aa = sampleCount==VK_SAMPLE_COUNT_2_BIT ? "2× MSAA" : "1× MSAA fallback";
+        return "VULKAN ACTIVE · "+aa+"\n"+deviceName+"\nAPI "+std::to_string(VK_VERSION_MAJOR(apiVersion))+"."
             +std::to_string(VK_VERSION_MINOR(apiVersion))+" · "+std::to_string(extent.width)
-            +" × "+std::to_string(extent.height)+"\nShadow map: Roblox-style depth/strength compare";
+            +" × "+std::to_string(extent.height)+"\nRoblox-derived PBR + depth/strength shadows";
     }
     void start() { running=true; worker=std::thread([this]{loop();}); }
     void resize(){ resizePending=true; }
@@ -181,6 +182,7 @@ public:
         if(device) vkDeviceWaitIdle(device);
     }
     int fpsValue() const { return fps.load(); }
+    int msaaSamples() const { return sampleCount==VK_SAMPLE_COUNT_2_BIT ? 2 : 1; }
 
 private:
     ANativeWindow* window=nullptr;
@@ -195,7 +197,7 @@ private:
     VkQueue queue=VK_NULL_HANDLE;
     uint32_t queueFamily=0,apiVersion=VK_API_VERSION_1_0;
     std::string deviceName;
-    VkSampleCountFlagBits sampleCount=VK_SAMPLE_COUNT_2_BIT;
+    VkSampleCountFlagBits sampleCount=VK_SAMPLE_COUNT_1_BIT;
 
     VkSwapchainKHR swapchain=VK_NULL_HANDLE;
     VkFormat colorFormat=VK_FORMAT_UNDEFINED,depthFormat=VK_FORMAT_D32_SFLOAT;
@@ -276,30 +278,34 @@ private:
     void chooseDevice() {
         uint32_t n=0;
         vkcheck(vkEnumeratePhysicalDevices(instance,&n,nullptr),"vkEnumeratePhysicalDevices");
-        if(!n) throw std::runtime_error("No Vulkan GPU found");
+        if(!n) throw std::runtime_error("No Vulkan physical device was enumerated");
         std::vector<VkPhysicalDevice> list(n);
         vkcheck(vkEnumeratePhysicalDevices(instance,&n,list.data()),"vkEnumeratePhysicalDevices");
+        bool hasSwapchain=false,hasGraphics=false;
         for(auto d:list) {
             if(!swapchainExtension(d)) continue;
-            uint32_t qn=0; vkGetPhysicalDeviceQueueFamilyProperties(d,&qn,nullptr);
+            hasSwapchain=true;
+            uint32_t qn=0;
+            vkGetPhysicalDeviceQueueFamilyProperties(d,&qn,nullptr);
             std::vector<VkQueueFamilyProperties> qs(qn);
             vkGetPhysicalDeviceQueueFamilyProperties(d,&qn,qs.data());
             VkPhysicalDeviceProperties p{};
             vkGetPhysicalDeviceProperties(d,&p);
-            const VkSampleCountFlags common=p.limits.framebufferColorSampleCounts
-                                             &p.limits.framebufferDepthSampleCounts;
-            if(!(common&VK_SAMPLE_COUNT_2_BIT)) continue;
             for(uint32_t i=0;i<qn;i++) {
+                if(!(qs[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)) continue;
+                hasGraphics=true;
                 VkBool32 present=VK_FALSE;
-                vkGetPhysicalDeviceSurfaceSupportKHR(d,i,surface,&present);
-                if((qs[i].queueFlags&VK_QUEUE_GRAPHICS_BIT)&&present) {
+                VkResult pr=vkGetPhysicalDeviceSurfaceSupportKHR(d,i,surface,&present);
+                if(pr==VK_SUCCESS && present) {
                     gpu=d; queueFamily=i;
                     deviceName=p.deviceName; apiVersion=p.apiVersion;
                     return;
                 }
             }
         }
-        throw std::runtime_error("No graphics/present device with 2x color+depth MSAA and VK_KHR_swapchain");
+        if(!hasSwapchain) throw std::runtime_error("No Vulkan device exposes VK_KHR_swapchain");
+        if(!hasGraphics) throw std::runtime_error("No Vulkan device exposes a graphics queue with swapchain support");
+        throw std::runtime_error("Vulkan graphics queues cannot present to this Android surface");
     }
     void createDevice() {
         float priority=1.f;
@@ -390,24 +396,33 @@ private:
         VkImageFormatProperties colorProps{};
         vkcheck(vkGetPhysicalDeviceImageFormatProperties(gpu,colorFormat,VK_IMAGE_TYPE_2D,
             VK_IMAGE_TILING_OPTIMAL,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,0,&colorProps),
-            "MSAA color format support");
-        if(!(colorProps.sampleCounts&sampleCount))
-            throw std::runtime_error("Swapchain color format does not support 2x MSAA");
-
-        const VkFormat depthCandidates[]={VK_FORMAT_D32_SFLOAT,VK_FORMAT_D24_UNORM_S8_UINT,VK_FORMAT_D16_UNORM};
-        bool depthFound=false;
-        for(auto candidate:depthCandidates) {
+            "swapchain color attachment format support");
+        const VkFormat candidates[]={VK_FORMAT_D32_SFLOAT,VK_FORMAT_D24_UNORM_S8_UINT,VK_FORMAT_D16_UNORM};
+        VkFormat fallbackDepth=VK_FORMAT_UNDEFINED,msaaDepth=VK_FORMAT_UNDEFINED;
+        for(auto candidate:candidates) {
             VkImageFormatProperties props{};
             VkResult r=vkGetPhysicalDeviceImageFormatProperties(gpu,candidate,VK_IMAGE_TYPE_2D,
                 VK_IMAGE_TILING_OPTIMAL,VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,0,&props);
-            if(r==VK_SUCCESS && (props.sampleCounts&sampleCount)) {
-                depthFormat=candidate; depthFound=true; break;
+            if(r!=VK_SUCCESS || !(props.sampleCounts&VK_SAMPLE_COUNT_1_BIT)) continue;
+            if(fallbackDepth==VK_FORMAT_UNDEFINED) fallbackDepth=candidate;
+            if((colorProps.sampleCounts&VK_SAMPLE_COUNT_2_BIT)
+                    && (props.sampleCounts&VK_SAMPLE_COUNT_2_BIT)) {
+                msaaDepth=candidate;
+                break;
             }
         }
-        if(!depthFound) throw std::runtime_error("No depth format supports 2x MSAA");
-        createImageResource(extent.width,extent.height,colorFormat,sampleCount,
-            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,VK_IMAGE_ASPECT_COLOR_BIT,
-            &msaaColorImage,&msaaColorMemory,&msaaColorView);
+        if(msaaDepth!=VK_FORMAT_UNDEFINED) {
+            depthFormat=msaaDepth;
+            sampleCount=VK_SAMPLE_COUNT_2_BIT;
+            createImageResource(extent.width,extent.height,colorFormat,sampleCount,
+                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,VK_IMAGE_ASPECT_COLOR_BIT,
+                &msaaColorImage,&msaaColorMemory,&msaaColorView);
+        } else {
+            if(fallbackDepth==VK_FORMAT_UNDEFINED)
+                throw std::runtime_error("No supported depth attachment format (even at 1×)");
+            depthFormat=fallbackDepth;
+            sampleCount=VK_SAMPLE_COUNT_1_BIT;
+        }
         VkImageAspectFlags depthAspect=VK_IMAGE_ASPECT_DEPTH_BIT;
         if(depthFormat==VK_FORMAT_D24_UNORM_S8_UINT) depthAspect|=VK_IMAGE_ASPECT_STENCIL_BIT;
         createImageResource(extent.width,extent.height,depthFormat,sampleCount,
@@ -442,11 +457,14 @@ private:
     void createRenderPasses() {
         VkAttachmentDescription mainAt[3]{};
         mainAt[0].format=colorFormat; mainAt[0].samples=sampleCount;
-        mainAt[0].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR; mainAt[0].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        mainAt[0].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;
+        mainAt[0].storeOp=sampleCount==VK_SAMPLE_COUNT_1_BIT
+            ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
         mainAt[0].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         mainAt[0].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
         mainAt[0].initialLayout=VK_IMAGE_LAYOUT_UNDEFINED;
-        mainAt[0].finalLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        mainAt[0].finalLayout=sampleCount==VK_SAMPLE_COUNT_1_BIT
+            ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         mainAt[1].format=depthFormat; mainAt[1].samples=sampleCount;
         mainAt[1].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR; mainAt[1].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
         mainAt[1].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;
@@ -465,7 +483,8 @@ private:
         VkSubpassDescription mainSub{};
         mainSub.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;
         mainSub.colorAttachmentCount=1; mainSub.pColorAttachments=&colorRef;
-        mainSub.pDepthStencilAttachment=&depthRef; mainSub.pResolveAttachments=&resolveRef;
+        mainSub.pDepthStencilAttachment=&depthRef;
+        mainSub.pResolveAttachments=sampleCount==VK_SAMPLE_COUNT_2_BIT ? &resolveRef : nullptr;
         VkSubpassDependency mainDeps[2]{};
         mainDeps[0].srcSubpass=VK_SUBPASS_EXTERNAL; mainDeps[0].dstSubpass=0;
         mainDeps[0].srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
@@ -478,7 +497,8 @@ private:
         mainDeps[1].dstStageMask=VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
         mainDeps[1].srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
         VkRenderPassCreateInfo mainCI{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
-        mainCI.attachmentCount=3; mainCI.pAttachments=mainAt;
+        mainCI.attachmentCount=sampleCount==VK_SAMPLE_COUNT_2_BIT ? 3 : 2;
+        mainCI.pAttachments=mainAt;
         mainCI.subpassCount=1; mainCI.pSubpasses=&mainSub;
         mainCI.dependencyCount=2; mainCI.pDependencies=mainDeps;
         vkcheck(vkCreateRenderPass(device,&mainCI,nullptr,&renderPass),"main render pass");
@@ -694,9 +714,12 @@ private:
     void createFramebuffers() {
         framebuffers.resize(views.size());
         for(size_t i=0;i<views.size();i++) {
-            VkImageView attachments[]={msaaColorView,depthView,views[i]};
+            VkImageView msaaAttachments[]={msaaColorView,depthView,views[i]};
+            VkImageView singleAttachments[]={views[i],depthView};
             VkFramebufferCreateInfo ci{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-            ci.renderPass=renderPass; ci.attachmentCount=3; ci.pAttachments=attachments;
+            ci.renderPass=renderPass;
+            ci.attachmentCount=sampleCount==VK_SAMPLE_COUNT_2_BIT ? 3 : 2;
+            ci.pAttachments=sampleCount==VK_SAMPLE_COUNT_2_BIT ? msaaAttachments : singleAttachments;
             ci.width=extent.width; ci.height=extent.height; ci.layers=1;
             vkcheck(vkCreateFramebuffer(device,&ci,nullptr,&framebuffers[i]),"main framebuffer");
         }
@@ -833,7 +856,7 @@ private:
         clear[1].depthStencil={1.f,0};
         VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         rp.renderPass=renderPass; rp.framebuffer=framebuffers[index];
-        rp.renderArea.extent=extent; rp.clearValueCount=3; rp.pClearValues=clear;
+        rp.renderArea.extent=extent; rp.clearValueCount=sampleCount==VK_SAMPLE_COUNT_2_BIT ? 3 : 2; rp.pClearValues=clear;
         vkCmdBeginRenderPass(commandBuffer,&rp,VK_SUBPASS_CONTENTS_INLINE);
         // Use the actual swapchain aspect ratio. No fixed 16:9 crop or stretched quad.
         VkViewport viewport{0,0,(float)extent.width,(float)extent.height,0,1};
@@ -972,4 +995,9 @@ extern "C" JNIEXPORT jint JNICALL
 Java_com_bobdoors_rendererhost_NativeVulkan_getFps(JNIEnv*,jclass) {
     std::lock_guard<std::mutex> lock(gMutex);
     return gRenderer ? gRenderer->fpsValue() : 0;
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_bobdoors_rendererhost_NativeVulkan_getMsaaSamples(JNIEnv*,jclass) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    return gRenderer ? gRenderer->msaaSamples() : 0;
 }
