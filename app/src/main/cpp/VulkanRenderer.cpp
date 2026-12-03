@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #define TAG "VulkanRenderer"
@@ -158,7 +159,7 @@ public:
             +std::to_string(VK_VERSION_MINOR(apiVersion))+" · "+std::to_string(extent.width)
             +" × "+std::to_string(extent.height)+"\nMSAA masks C:"+std::to_string((uint32_t)colorSampleMask)
             +" D:"+std::to_string((uint32_t)depthSampleMask)
-            +"\nRoblox PBR equation subset + filtered shadows";
+            +"\nInstance scene PBR + filtered shadows\nInstances: "+std::to_string(instanceData.size()/instance_scene::kStride)+"";
     }
     void start() { running=true; worker=std::thread([this]{loop();}); }
     void resize(){ resizePending=true; }
