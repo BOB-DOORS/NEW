@@ -20,7 +20,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private final Runnable fpsUpdate = new Runnable() {
         @Override public void run() {
             if (surfaceReady && fpsOverlay != null) {
-                fpsOverlay.setText("FPS: " + NativeVulkan.getFps() + "  ·  2× MSAA");
+                fpsOverlay.setText("FPS: " + NativeVulkan.getFps() + "  ·  " + NativeVulkan.getMsaaSamples() + "× MSAA");
                 fpsHandler.postDelayed(this, 500);
             }
         }
@@ -63,7 +63,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         root.addView(status, statusParams);
 
         fpsOverlay = new TextView(this);
-        fpsOverlay.setText("FPS: --  ·  2× MSAA");
+        fpsOverlay.setText("FPS: --  ·  Vulkan");
         fpsOverlay.setTextColor(Color.WHITE);
         fpsOverlay.setTextSize(13);
         fpsOverlay.setPadding(dp(12), dp(9), dp(12), dp(9));
