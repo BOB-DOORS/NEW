@@ -14,6 +14,7 @@ layout(location=0) out vec3 worldNormal;
 layout(location=1) out vec3 baseColor;
 layout(location=2) out vec3 worldPosition;
 layout(location=3) out vec4 shadowPosition;
+layout(location=4) out vec3 cameraPosition;
 void main() {
     mat4 model = objectData.modelIndex == 0u ? scene.cubeModel : mat4(1.0);
     vec4 world = model * vec4(inPosition,1.0);
@@ -21,5 +22,6 @@ void main() {
     worldNormal = normalize(mat3(model) * inNormal);
     baseColor = inColor;
     shadowPosition = scene.lightViewProjection * world;
+    cameraPosition = scene.cameraPosition.xyz;
     gl_Position = scene.viewProjection * world;
 }
