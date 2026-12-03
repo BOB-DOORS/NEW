@@ -1,35 +1,61 @@
-# Renderer scope and evidence
+# Shader-value extraction and renderer scope
 
-## What this milestone implements
+## Source examined
 
-- Native Android Vulkan surface creation from an ANativeWindow.
-- Vulkan physical-device selection and graphics/presentation queue selection.
-- VK_KHR_swapchain creation, image views, render pass, depth image and framebuffers.
-- A graphics pipeline compiled from GLSL to SPIR-V in CI.
-- A rotating 36-vertex cube, depth testing, and frame synchronization.
-- Resize and Activity surface lifecycle handling.
+- The official Android application archive provided in the conversation.
+- `assets/shaders/shaders_glsles3.pack`, containing GLSL ES 3.00 shader text.
+- `assets/shaders/shaders_vulkan_mobile.pack`, containing mobile Vulkan shader modules.
+- `lib/arm64-v8a/libroblox.so`, used to verify engine identifiers and native dependencies.
 
-The renderer source calls Vulkan directly. It does not create an EGL context or issue OpenGL ES commands.
+## Numeric values recovered from the GLSL ES shader pack
 
-## What is exact vs. inferred
+The PBR fragment source has the following compiled shader coefficients:
 
-The supplied reverse-engineering notes show the original Android bridge and the native library's direct EGL/OpenGL ES imports. They expose the Java declaration of getActiveShaders(), but not the returned shader identifiers, shader source, uniforms, material tables, light constants, tone mapping or post-processing values. Therefore those notes cannot establish the original shader constants.
+| Name | Value |
+| --- | --- |
+| Specular roughness bias | 0.089000001549720764 |
+| Specular-map green scale | 0.91100001335144043 |
+| Environment reflection LOD multiplier | 1.5882352590560913 |
+| LightMapTexture multiplier | 120.0 |
+| BRDF fit A | (-1.0, -0.0275, -0.572, 0.022) |
+| BRDF fit B | (1.0, 0.0425, 1.04, -0.04) |
+| BRDF exponent factor | -9.279999732971191 |
+| BRDF output scale | (-1.03999996185, 1.03999996185) |
+| Dielectric F0 | 0.03999999910593033 |
 
-The public Roblox material-reference page provides a Matte Plastic baseline of roughness 0.40 and metalness 0.00. Those two material values are used in the independent demo shader. The key-light direction/intensity, ambient term, microfacet implementation, and display mapping are authored approximations, not copied engine constants.
+The shader's roughness mapping is:
+`0.089000001549720764 + (SpecularMapTexture.g * 0.91100001335144043)`.
 
-## Not implemented yet
+The GLSL declares `plasticRoughness` as a member of `PartMaterialConsts`.
+That member is supplied at runtime; the shader pack does not provide its
+default value as a numeric literal. The cube shader therefore does not claim
+to recover Roblox's default plastic roughness.
 
-- RBXM parser and scene graph import.
-- Resolving MeshPart MeshId, TextureID, decals and PBR maps.
-- Roblox material system and its base-material shader variants.
-- Terrain, skinned meshes, animation and particle systems.
-- Shadow maps, cascaded shadows, environment probes, post effects and Roblox UI.
-- Roblox native engine bootstrap or libroblox.so integration.
+## Gray-cube implementation
 
-The uploaded HonchoPraying.rbxm references remote rbxassetid assets. This APK is a Vulkan pipeline/GPU test and should not be described as rendering that avatar or reproducing the complete Roblox renderer.
+The Vulkan test mesh has six normals and one uniform gray albedo. It uses
+the recovered roughness mapping and BRDF-fit coefficients in independently
+authored Vulkan GLSL. The sample's synthetic specular-map green value is 0.5
+because there is no specular map in this one-cube scene. This value is a test
+input, not an official Roblox material default.
 
-## References
+The Environment LOD multiplier is used for an analytic environment-light
+approximation because no Roblox cubemap is loaded. The 120.0 LightMapTexture
+multiplier is documented but is not sampled because this test has no light-grid
+texture. Key light, ambient radiance, analytic environment colors, and final
+display transform are approximations authored for the test.
 
-- Roblox Material references: https://create.roblox.com/docs/art/modeling/material-reference
-- Roblox GraphicsMode enum: https://create.roblox.com/docs/reference/engine/enums/GraphicsMode
-- Vulkan Android surface extension: https://docs.vulkan.org/refpages/latest/refpages/source/vkCreateAndroidSurfaceKHR.html
+A centered 16:9 viewport is used within the phone surface so the gray cube
+retains natural proportions on an ultra-wide landscape display.
+
+## Not implemented
+
+- Exact runtime material constant-buffer values.
+- Roblox environment cubemap and LightMapTexture.
+- Roblox's complete lighting/shadow pipeline and post-processing.
+- Scene/model import, meshes, textures, animation or particles.
+- Original engine bootstrap or libroblox.so initialization.
+
+This milestone is a Vulkan-only renderer validation and selected numeric shader
+coefficient adaptation. It is not a drop-in reimplementation of Roblox's
+complete graphics engine.
