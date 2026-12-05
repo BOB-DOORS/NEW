@@ -183,8 +183,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         Surface surface = currentHolder.getSurface();
         if (surface == null || !surface.isValid()) return;
         try {
+            String luauStatus = NativeVulkan.runLuauSmokeTest();
+            if (!"Luau VM ready".equals(luauStatus)) {
+                throw new IllegalStateException(luauStatus);
+            }
             float[] instances = InstanceScene.load(this);
-            String rendererStatus = NativeVulkan.start(surface, getAssets(), instances);
+            NativeVulkan.start(surface, getAssets(), instances);
             status.setVisibility(View.GONE);
         } catch (Exception e) {
             status.setText("Baseplate load failed\n" + e.getMessage());

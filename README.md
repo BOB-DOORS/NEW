@@ -133,6 +133,19 @@ GitHub Actions compiles the GLSL files to SPIR-V and assembles the ARM64 debug
 APK. Shader assets are generated during the workflow under
 app/src/main/assets/vulkan/.
 
+## Embedded Luau runtime
+
+The Android native library now links the upstream Luau compiler and VM from
+`luau-lang/luau`, pinned to commit `5d0e79e61d11ac01888802afabf2476d4e18a0f4` under its MIT license.
+GitHub Actions checks out the submodule and compiles the VM for ARM64 Android.
+
+Startup runs a small compile-and-execute smoke test so a broken VM link fails
+visibly instead of being mistaken for a working script runtime. This is only
+the language runtime foundation: the app does not yet expose Roblox's
+`Instance`, `Workspace`, `Players`, `Humanoid`, or other engine APIs, and
+it does not execute scripts embedded in RBXL places. Physics, character
+controllers, UI services, and offline DataModel loading remain separate work.
+
 ## Known limits
 
 - At most 512 instance records and 250,000 generated vertices per scene.
