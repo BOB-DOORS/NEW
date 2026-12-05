@@ -13,6 +13,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.MotionEvent;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -32,6 +33,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private SurfaceHolder currentHolder;
     private boolean surfaceReady;
     private float activeRefreshRate = 60f;
+    private float lastTouchX, lastTouchY, lastPinchDistance;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -52,9 +54,55 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         root.addView(surfaceView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        surfaceView.setKeepScreenOn(true);
+        surfaceView.setOnTouchListener((view, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastTouchX = event.getX();
+                    lastTouchY = event.getY();
+                    lastPinchDistance = 0f;
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    if (event.getPointerCount() >= 2) {
+                        lastPinchDistance = pointerDistance(event);
+                    }
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (event.getPointerCount() >= 2) {
+                        float distance = pointerDistance(event);
+                        if (lastPinchDistance > 0f && distance > 0f) {
+                            float zoomDelta = (float) Math.log(distance / lastPinchDistance);
+                            NativeVulkan.orbit(0f, 0f, zoomDelta);
+                        }
+                        lastPinchDistance = distance;
+                    } else {
+                        float x = event.getX();
+                        float y = event.getY();
+                        float dx = x - lastTouchX;
+                        float dy = y - lastTouchY;
+                        NativeVulkan.orbit(dx * 0.006f, -dy * 0.006f, 0f);
+                        lastTouchX = x;
+                        lastTouchY = y;
+                    }
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    int lifted = event.getActionIndex();
+                    int remaining = lifted == 0 ? 1 : 0;
+                    lastTouchX = event.getX(remaining);
+                    lastTouchY = event.getY(remaining);
+                    lastPinchDistance = 0f;
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    lastPinchDistance = 0f;
+                    return true;
+                default:
+                    return true;
+            }
+        });
 
         status = new TextView(this);
-        status.setText("Vulkan-only renderer · Gray cube · 16:9\nWaiting for Android surface…");
+        status.setText("Vulkan-only renderer · InstanceScene JSON\nWaiting for Android surface…");
         status.setTextColor(Color.WHITE);
         status.setTextSize(13);
         status.setGravity(Gravity.START);
@@ -79,6 +127,19 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 Gravity.TOP | Gravity.END);
         fpsParams.setMargins(dp(10), dp(10), dp(10), dp(10));
         root.addView(fpsOverlay, fpsParams);
+
+        TextView gestureHint = new TextView(this);
+        gestureHint.setText("DRAG TO ORBIT  ·  PINCH TO ZOOM");
+        gestureHint.setTextColor(Color.WHITE);
+        gestureHint.setTextSize(12);
+        gestureHint.setPadding(dp(14), dp(9), dp(14), dp(9));
+        gestureHint.setBackgroundColor(0x990A0D14);
+        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        hintParams.setMargins(dp(10), dp(10), dp(10), dp(22));
+        root.addView(gestureHint, hintParams);
         setContentView(root);
     }
 
@@ -132,7 +193,15 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         updatePreferredRefreshRate();
         Surface surface = currentHolder.getSurface();
         if (surface == null || !surface.isValid()) return;
-        status.setText(NativeVulkan.start(surface, getAssets()) + "\nVSync refresh: " + Math.round(activeRefreshRate) + "Hz");
+        try {
+            float[] instances = InstanceScene.load(this);
+            String rendererStatus = NativeVulkan.start(surface, getAssets(), instances);
+            status.setText(rendererStatus + "\nInstances: " + (instances.length / InstanceScene.FLOATS_PER_INSTANCE)
+                    + " · VSync refresh: " + Math.round(activeRefreshRate) + "Hz");
+        } catch (Exception e) {
+            status.setText("Instance scene load failed\n" + e.getMessage());
+            return;
+        }
         fpsHandler.removeCallbacks(fpsUpdate);
         fpsHandler.post(fpsUpdate);
     }
@@ -155,6 +224,12 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
                 surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
             }
         }
+    }
+
+    private float pointerDistance(MotionEvent event) {
+        float dx = event.getX(0) - event.getX(1);
+        float dy = event.getY(0) - event.getY(1);
+        return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
     private int dp(float value) {
