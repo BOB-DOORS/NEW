@@ -32,10 +32,7 @@ jobs:
       - name: Import supplied Baseplate place into the launch scene
         run: |
           mkdir -p build
-          python tools/rbxl_to_instances.py \\
-            --input assets/places/Baseplate.rbxl.gz \\
-            --output app/src/main/assets/scene/instances.json \\
-            --report build/baseplate-import-report.json
+          python tools/rbxl_to_instances.py --input assets/places/Baseplate.rbxl.gz --output app/src/main/assets/scene/instances.json --report build/baseplate-import-report.json
           python -m unittest discover -s tests -v
 
       - name: Install GLSL compiler
