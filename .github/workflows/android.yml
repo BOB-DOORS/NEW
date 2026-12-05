@@ -21,6 +21,23 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
 
+      - name: Set up Python for RBXL place import
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install RBXL LZ4 parser dependency
+        run: python -m pip install --disable-pip-version-check lz4==4.4.4
+
+      - name: Import supplied Baseplate place into the launch scene
+        run: |
+          mkdir -p build
+          python tools/rbxl_to_instances.py \\
+            --input assets/places/Baseplate.rbxl.gz \\
+            --output app/src/main/assets/scene/instances.json \\
+            --report build/baseplate-import-report.json
+          python -m unittest discover -s tests -v
+
       - name: Install GLSL compiler
         run: |
           sudo apt-get update
@@ -70,7 +87,9 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: vulkan-renderer-arm64-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: offline-baseplate-arm64-debug
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            build/baseplate-import-report.json
           if-no-files-found: error
           retention-days: 14

@@ -36,3 +36,12 @@ to this small schema or extend the importer before expecting them to render.
 This is an independent scene format, not an .rbxl/.rbxlx or .rbxm/.rbxmx
 parser. It lets the renderer receive renderable instance data without
 booting Roblox Studio or libroblox.so.
+
+
+## Generated from the supplied Baseplate
+
+The repository source place is assets/places/Baseplate.rbxl.gz. The Android build runs tools/rbxl_to_instances.py on it and overwrites app/src/main/assets/scene/instances.json before compiling the APK. The imported Part properties are read from the binary RBXL chunks rather than guessed from a generic cube. The importer currently validates and imports the single anchored Baseplate Part and rejects unsupported geometry/material/color/CFrame cases instead of silently substituting a placeholder.
+
+The place has a 512 × 20 × 512 Block centered at (0, -10, 0), with BrickColor 199 (Dark stone grey), Plastic material, Anchored=true, and CanCollide=true. The renderer uses the actual geometry, color, shape and transform values. Roughness 0.78 is the renderer's approximation for the Plastic material, not an exact Roblox shader parameter.
+
+The launcher Activity loads the generated scene automatically at startup. No Roblox client, account, network session, or Roblox start UI is involved. The project remains a static scene viewer: no avatar spawning, character movement, runtime physics, scripts, or Roblox service emulation.

@@ -1,4 +1,7 @@
-# Vulkan instance-scene renderer
+# Offline Baseplate — standalone Vulkan Android renderer
+
+The launcher opens directly into the locally bundled Baseplate scene. It does not launch the Roblox app, show Roblox login/home UI, or require an account or online game session.
+
 
 An independent Vulkan-only Android ARM64 renderer. Scene input is a small
 JSON array of renderable instances; the renderer does not require .rbxl,
@@ -140,3 +143,11 @@ app/src/main/assets/vulkan/.
 - No Roblox engine bootstrap and no use of libroblox.so.
 
 Build and device verification must pass before treating an APK as ready.
+
+## Automatic Baseplate startup
+
+The source place is included at assets/places/Baseplate.rbxl.gz. Every GitHub Actions build runs tools/rbxl_to_instances.py against that exact binary Roblox place and regenerates app/src/main/assets/scene/instances.json before assembling the APK. The Android launcher Activity reads this scene immediately when its Vulkan surface is created; there is no place picker or Roblox startup screen. The full-screen view keeps only a small FPS/MSAA display, with drag-to-orbit and pinch-to-zoom camera controls.
+
+The current supplied place contains one anchored, collidable Part named Baseplate. The importer reads its actual Size, CFrame, Shape, BrickColor, Material, Anchored, and CanCollide properties. Its renderer material roughness is a project-side approximation for Plastic.
+
+This is a static offline scene renderer, not the full Roblox engine. It does not yet provide a player character, character controller, physics simulation, Roblox scripts, terrain voxel data, arbitrary MeshPart/Union meshes, or a full Roblox DataModel. The current Baseplate has no spawn location or character scripts. Opening straight into the Baseplate is implemented; full Roblox gameplay is not claimed.

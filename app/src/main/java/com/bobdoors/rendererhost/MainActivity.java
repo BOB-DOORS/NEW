@@ -102,7 +102,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         });
 
         status = new TextView(this);
-        status.setText("Vulkan-only renderer · InstanceScene JSON\nWaiting for Android surface…");
+        status.setText("Place load failed");
+        status.setVisibility(View.GONE);
         status.setTextColor(Color.WHITE);
         status.setTextSize(13);
         status.setGravity(Gravity.START);
@@ -128,18 +129,6 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         fpsParams.setMargins(dp(10), dp(10), dp(10), dp(10));
         root.addView(fpsOverlay, fpsParams);
 
-        TextView gestureHint = new TextView(this);
-        gestureHint.setText("DRAG TO ORBIT  ·  PINCH TO ZOOM");
-        gestureHint.setTextColor(Color.WHITE);
-        gestureHint.setTextSize(12);
-        gestureHint.setPadding(dp(14), dp(9), dp(14), dp(9));
-        gestureHint.setBackgroundColor(0x990A0D14);
-        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hintParams.setMargins(dp(10), dp(10), dp(10), dp(22));
-        root.addView(gestureHint, hintParams);
         setContentView(root);
     }
 
@@ -161,7 +150,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         currentHolder = null;
         fpsHandler.removeCallbacks(fpsUpdate);
         NativeVulkan.stop();
-        status.setText("Vulkan renderer stopped");
+        status.setVisibility(View.GONE);
     }
 
     @Override
@@ -196,10 +185,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         try {
             float[] instances = InstanceScene.load(this);
             String rendererStatus = NativeVulkan.start(surface, getAssets(), instances);
-            status.setText(rendererStatus + "\nInstances: " + (instances.length / InstanceScene.FLOATS_PER_INSTANCE)
-                    + " · VSync refresh: " + Math.round(activeRefreshRate) + "Hz");
+            status.setVisibility(View.GONE);
         } catch (Exception e) {
-            status.setText("Instance scene load failed\n" + e.getMessage());
+            status.setText("Baseplate load failed\n" + e.getMessage());
+            status.setVisibility(View.VISIBLE);
             return;
         }
         fpsHandler.removeCallbacks(fpsUpdate);

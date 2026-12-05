@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Vulkan Renderer"
+        android:label="Offline Baseplate"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
